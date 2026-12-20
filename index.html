@@ -43,6 +43,10 @@
   
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+  <link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js">
   <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700&family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
   <style>
     html { color-scheme: light; }
@@ -4374,7 +4378,7 @@ window.addEventListener("DOMContentLoaded", () => {
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
   import {
-    getFirestore, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, collection, onSnapshot
+    getFirestore, initializeFirestore, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, collection, onSnapshot
   } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -4383,7 +4387,8 @@ window.addEventListener("DOMContentLoaded", () => {
     projectId: "expedition-management-date"
   };
   const fbApp = initializeApp(firebaseConfig);
-  const db = getFirestore(fbApp);
+  // 接続方式を自動判定（通信環境によっては最初の接続が長く止まるのを防ぐ）
+  const db = initializeFirestore(fbApp, { experimentalAutoDetectLongPolling: true });
 
   // All shared data lives under a single collection "clanRanking".
   // Entries (member/clan) used to live as one big array in a single document,
@@ -5274,15 +5279,25 @@ window.addEventListener("DOMContentLoaded", () => {
         if(extra > 1) fullWidth = Math.max(fullWidth, baseW + extra);
       });
       const estH = Math.max(1, Math.ceil(el.scrollHeight));
+      const srcWrap = el.closest('.mi-wrap'), srcRoot = el.closest('#mi-root');
+      const wrapW = srcWrap ? srcWrap.getBoundingClientRect().width : baseW;
 
       // 隠しiframeを作り、現在のスタイルと表だけを入れる
       iframe = document.createElement('iframe');
       iframe.setAttribute('aria-hidden','true');
-      iframe.style.cssText = `position:fixed;left:-99999px;top:0;width:${fullWidth + 120}px;height:800px;border:0;visibility:hidden;`;
+      iframe.style.cssText = `position:fixed;left:-99999px;top:0;width:${Math.ceil(wrapW + (fullWidth - baseW)) + 200}px;height:800px;border:0;visibility:hidden;`;
       document.body.appendChild(iframe);
       const idoc = iframe.contentDocument;
 
-      const styleHtml = Array.from(document.querySelectorAll('style')).map(s=>`<style>${s.textContent}</style>`).join('');
+      // 画像化のときだけ効かせる補正（html2canvasが苦手な表示方法を、見た目はそのままで置き換える）
+      const fixCss = `
+        .mi-table{border-collapse:separate !important;border-spacing:0 !important;}
+        .mi-table th,.mi-table td{vertical-align:middle !important;}
+        .mi-table-badge{display:inline-block !important;min-width:26px;height:26px !important;line-height:26px !important;padding:0 6px !important;text-align:center !important;vertical-align:middle !important;box-sizing:border-box;}
+        .mi-home-tag{display:inline-block !important;line-height:1.5 !important;padding:0 5px !important;vertical-align:middle !important;box-sizing:border-box;}
+        .mi-rank-num{display:block !important;line-height:32px !important;text-align:center !important;}
+      `;
+      const styleHtml = Array.from(document.querySelectorAll('style')).map(s=>`<style>${s.textContent}</style>`).join('') + `<style>${fixCss}</style>`;
       const linkEls = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map(l=>l.href).filter(Boolean);
       const linkHtml = linkEls.map(h=>`<link rel="stylesheet" href="${h}">`).join('');
       idoc.open();
@@ -5292,13 +5307,12 @@ window.addEventListener("DOMContentLoaded", () => {
       idoc.documentElement.style.cssText = 'padding:0;margin:0;';
       idoc.body.style.cssText = `margin:0;padding:0;overflow:visible;background:${bgColor};`;
 
-      // 元と同じ入れ物（#mi-root > .mi-wrap）を再現して、スタイルが同じように効くようにする
-      const srcRoot = el.closest('#mi-root'), srcWrap = el.closest('.mi-wrap');
+      // 元と同じ入れ物（#mi-root > .mi-wrap）を再現し、幅も画面と同じにする
       const root = idoc.createElement('div'); root.id = 'mi-root';
       if(srcRoot) root.className = srcRoot.className;
       const wrap = idoc.createElement('div'); wrap.id = 'mi-app';
       wrap.className = srcWrap ? srcWrap.className : 'mi-wrap';
-      wrap.style.maxWidth = 'none'; wrap.style.margin = '0'; wrap.style.width = 'max-content'; wrap.style.minWidth = baseW + 'px';
+      wrap.style.cssText = `max-width:none;margin:0;box-sizing:border-box;width:${wrapW + (fullWidth - baseW)}px;`;
       root.appendChild(wrap); idoc.body.appendChild(root);
       const target = idoc.importNode(el, true);
       target.style.width = fullWidth + 'px';
@@ -5307,6 +5321,22 @@ window.addEventListener("DOMContentLoaded", () => {
       target.querySelectorAll('.mi-scroll-x').forEach(s=>{
         s.style.overflow = 'visible'; s.style.width = 'max-content'; s.style.maxWidth = 'none';
       });
+
+      // 横に広げた結果、実際に必要な幅（右端の曜日が切れないように）を測り直す
+      {
+        const tl = target.getBoundingClientRect().left;
+        let need = fullWidth;
+        target.querySelectorAll('.mi-scroll-x, .mi-scroll-x table').forEach(n=>{
+          need = Math.max(need, Math.ceil(n.getBoundingClientRect().right - tl));
+        });
+        if(need > fullWidth){
+          const d = need - fullWidth;
+          fullWidth = need;
+          target.style.width = fullWidth + 'px';
+          wrap.style.width = (wrapW + (fullWidth - baseW)) + 'px';
+          iframe.style.width = (Math.ceil(wrapW + (fullWidth - baseW)) + 200) + 'px';
+        }
+      }
 
       // フォント・外部CSSの読み込みを少し待つ（最大4秒）
       await Promise.race([
@@ -5511,7 +5541,7 @@ window.addEventListener("DOMContentLoaded", () => {
     state.adminLoggedIn = !!(window.__siteIsAdmin && window.__siteIsAdmin());
     state.personalLoggedIn = !!(window.__siteIsPersonal && window.__siteIsPersonal());
     renderRosterHost();
-    if(!(loadedMembers && loadedClans && loadedSettings && loadedPersonal)){
+    if(!(loadedMembers && loadedClans && loadedSettings)){
       app.innerHTML = `<div class="mi-empty" style="padding:60px 0;">⏳ Firestoreに接続中...</div>`;
       return;
     }
