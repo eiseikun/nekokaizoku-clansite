@@ -5755,6 +5755,23 @@ window.addEventListener("DOMContentLoaded", () => {
     }).join('');
     const formerNames = getRealFormerNames(scope, name); // 寄せ用の旧名は表示しない
 
+    // 曜日ごとの個人の自己ベスト（その曜日に出した最高スコアと、その達成日）
+    const ownScored = getEntries(scope).filter(e=>e.name===name && e.scoreNum!=null);
+    const bestRows = WEEKDAYS.map(w=>{
+      const own = ownScored.filter(e=>getWeekday(e.date)===w);
+      if(!own.length) return `<tr>
+        <td style="white-space:nowrap;">${w}<span style="color:var(--text-faint);font-size:10.5px;margin-left:4px;">${esc(BOSS_MAP[w]||'')}</span></td>
+        <td style="font-family:'JetBrains Mono',monospace;text-align:center;">ー</td>
+        <td style="font-family:'JetBrains Mono',monospace;text-align:center;color:var(--text-faint);">ー</td>
+      </tr>`;
+      const best = own.reduce((a,b)=> b.scoreNum>a.scoreNum?b:a);
+      return `<tr>
+        <td style="white-space:nowrap;">${w}<span style="color:var(--text-faint);font-size:10.5px;margin-left:4px;">${esc(BOSS_MAP[w]||'')}</span></td>
+        <td style="font-family:'JetBrains Mono',monospace;text-align:center;font-weight:700;">${esc(formatScoreForScope(best.scoreNum, scope))}</td>
+        <td style="font-family:'JetBrains Mono',monospace;text-align:center;color:var(--text-dim);">${fmtDateJP(best.date)}</td>
+      </tr>`;
+    }).join('');
+
     return `
       <div class="mi-modal-backdrop" data-action="closeModal">
         <div class="mi-modal" data-action="noop">
@@ -5765,6 +5782,16 @@ window.addEventListener("DOMContentLoaded", () => {
             </div>
             <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="closeModal">閉じる</button>
           </div>
+          ${scope==='internal' ? `
+          <div style="font-size:12.5px;font-weight:700;margin:0 0 6px;">🏅 曜日別 自己ベスト</div>
+          <div class="mi-scroll-x">
+          <table class="mi-table">
+            <thead><tr><th>曜日</th><th style="text-align:center;">自己ベスト</th><th style="text-align:center;">達成日</th></tr></thead>
+            <tbody>${bestRows}</tbody>
+          </table>
+          </div>
+          <div style="font-size:12.5px;font-weight:700;margin:16px 0 6px;">📅 日付ごとの履歴</div>
+          ` : ''}
           <div class="mi-scroll-x">
           <table class="mi-table">
             <thead><tr><th>日付</th><th style="text-align:center;">順位</th><th style="text-align:center;">スコア</th></tr></thead>
