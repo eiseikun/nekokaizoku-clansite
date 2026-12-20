@@ -5296,6 +5296,7 @@ window.addEventListener("DOMContentLoaded", () => {
         .mi-table-badge{display:inline-block !important;min-width:26px;height:26px !important;line-height:26px !important;padding:0 6px !important;text-align:center !important;vertical-align:middle !important;box-sizing:border-box;}
         .mi-home-tag{display:inline-block !important;line-height:1.5 !important;padding:0 5px !important;vertical-align:middle !important;box-sizing:border-box;}
         .mi-rank-num{display:block !important;line-height:32px !important;text-align:center !important;}
+        img{display:inline !important;vertical-align:baseline !important;}
       `;
       const styleHtml = Array.from(document.querySelectorAll('style')).map(s=>`<style>${s.textContent}</style>`).join('') + `<style>${fixCss}</style>`;
       const linkEls = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map(l=>l.href).filter(Boolean);
@@ -5318,15 +5319,23 @@ window.addEventListener("DOMContentLoaded", () => {
       target.style.width = fullWidth + 'px';
       target.style.maxWidth = 'none';
       wrap.appendChild(target);
-      target.querySelectorAll('.mi-scroll-x').forEach(s=>{
-        s.style.overflow = 'visible'; s.style.width = 'max-content'; s.style.maxWidth = 'none';
-      });
+      {
+        const liveS = Array.from(el.querySelectorAll('.mi-scroll-x'));
+        const tgtS = Array.from(target.querySelectorAll('.mi-scroll-x'));
+        tgtS.forEach((s,i)=>{
+          const ls = liveS[i];
+          if(ls && ls.scrollWidth > ls.clientWidth + 1){ // 実際に横にはみ出している表だけ
+            s.style.overflow = 'visible'; s.style.width = 'max-content'; s.style.minWidth = '100%'; s.style.maxWidth = 'none';
+            s.dataset.expanded = '1';
+          }
+        });
+      }
 
       // 横に広げた結果、実際に必要な幅（右端の曜日が切れないように）を測り直す
       {
         const tl = target.getBoundingClientRect().left;
         let need = fullWidth;
-        target.querySelectorAll('.mi-scroll-x, .mi-scroll-x table').forEach(n=>{
+        target.querySelectorAll('.mi-scroll-x[data-expanded], .mi-scroll-x[data-expanded] table').forEach(n=>{
           need = Math.max(need, Math.ceil(n.getBoundingClientRect().right - tl));
         });
         if(need > fullWidth){
@@ -5351,15 +5360,55 @@ window.addEventListener("DOMContentLoaded", () => {
       let scale = Math.min(2, Math.sqrt(14000000 / (w * h)), 16000 / Math.max(w, h));
       scale = Math.max(0.3, Math.floor(scale * 100) / 100);
 
-      const render = html2canvas(target, {
+      // この表で使われている文字・フォントの一覧（描画前に読み込ませるため）
+      const fontSpecs = new Set();
+      target.querySelectorAll('*').forEach(n=>{
+        if(!n.childNodes.length) return;
+        const cs = idoc.defaultView.getComputedStyle(n);
+        fontSpecs.add(`${cs.fontStyle} ${cs.fontWeight} 16px ${cs.fontFamily}`);
+      });
+      const sampleText = Array.from(new Set((target.textContent || '').split(''))).join('');
+      const loadFonts = async (d)=>{
+        if(!d || !d.fonts) return;
+        await Promise.race([
+          Promise.all(Array.from(fontSpecs).map(s=> d.fonts.load(s, sampleText).catch(()=>{}))),
+          new Promise(r=>setTimeout(r,8000))
+        ]);
+        try{ await d.fonts.ready; }catch(_){}
+        await new Promise(r=>setTimeout(r,80));
+      };
+      await loadFonts(idoc);
+
+      // html2canvasは文字位置を「自分が動いているページ」で測る。このサイトのCSS(Tailwind)は
+      // 画像をブロック表示にするため、メインページで動かすと文字が下にずれる。
+      // そこで、隠しiframeの中でもライブラリを読み込み、そちらで実行する。
+      const h2cSrc = (document.querySelector('script[src*="html2canvas"]') || {}).src
+        || 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js';
+      const h2c = await new Promise(res=>{
+        const to = setTimeout(()=>res(null), 8000);
+        const sc = idoc.createElement('script');
+        sc.src = h2cSrc;
+        sc.onload = ()=>{ clearTimeout(to); res(iframe.contentWindow.html2canvas || null); };
+        sc.onerror = ()=>{ clearTimeout(to); res(null); };
+        idoc.head.appendChild(sc);
+      });
+      const render = (h2c || html2canvas)(target, {
         backgroundColor: bgColor,
         scale,
         useCORS: true,
         logging: false,
-        imageTimeout: 8000
+        imageTimeout: 8000,
+        // 画像化用に複製された側でも、フォントの読み込み完了を待ってから測定・描画する
+        onclone: (doc)=> loadFonts(doc)
       });
       const timeout = new Promise((_,rej)=> setTimeout(()=> rej(new Error('timeout')), 60000));
       canvas = await Promise.race([render, timeout]);
+      if(canvas && canvas.ownerDocument !== document){
+        const c2 = document.createElement('canvas');
+        c2.width = canvas.width; c2.height = canvas.height;
+        c2.getContext('2d').drawImage(canvas, 0, 0);
+        canvas = c2;
+      }
     }catch(err){
       console.error(err);
       errMsg = (err && err.message === 'timeout') ? '（時間切れ）' : '';
