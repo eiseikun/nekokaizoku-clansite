@@ -5379,6 +5379,28 @@ window.addEventListener("DOMContentLoaded", () => {
       };
       await loadFonts(idoc);
 
+      // フォントが読み込まれると文字幅が変わるので、ここで幅を測り直す（右端の曜日が切れないように）
+      {
+        const tl2 = target.getBoundingClientRect().left;
+        let need2 = fullWidth;
+        target.querySelectorAll('.mi-scroll-x[data-expanded], .mi-scroll-x[data-expanded] table').forEach(n=>{
+          need2 = Math.max(need2, Math.ceil(n.getBoundingClientRect().right - tl2));
+        });
+        if(need2 > fullWidth){
+          fullWidth = need2;
+          target.style.width = fullWidth + 'px';
+          wrap.style.width = (wrapW + (fullWidth - baseW)) + 'px';
+          iframe.style.width = (Math.ceil(wrapW + (fullWidth - baseW)) + 200) + 'px';
+        }
+        // 描画側で文字幅がわずかに違っても切れないよう、右に少し余白を足す
+        if(target.querySelector('.mi-scroll-x[data-expanded]')){
+          fullWidth += 12;
+          target.style.width = fullWidth + 'px';
+          wrap.style.width = (wrapW + (fullWidth - baseW)) + 'px';
+          iframe.style.width = (Math.ceil(wrapW + (fullWidth - baseW)) + 200) + 'px';
+        }
+      }
+
       // html2canvasは文字位置を「自分が動いているページ」で測る。このサイトのCSS(Tailwind)は
       // 画像をブロック表示にするため、メインページで動かすと文字が下にずれる。
       // そこで、隠しiframeの中でもライブラリを読み込み、そちらで実行する。
@@ -6000,13 +6022,28 @@ window.addEventListener("DOMContentLoaded", () => {
     return `<span class="mi-table-badge ${cls}">${rank}</span>`;
   }
 
+  // クラン内の表の期間の初期値：登録されている最新の日付を終了日に、その6日前（計7日間）を開始日にする。
+  // （データがそれより短い場合は最初の日付から。ユーザーが選んだ日付があればそちらを優先）
+  function defaultTableRange(sd, allDatesAsc){
+    const first = allDatesAsc[0] || todayStr();
+    const last = allDatesAsc[allDatesAsc.length-1] || todayStr();
+    const end = sd.tableRangeEnd || last;
+    let start = sd.tableRangeStart;
+    if(!start){
+      const d = new Date(end + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() - 6);
+      const wk = d.toISOString().slice(0,10);
+      start = wk > first ? wk : first;
+    }
+    return {start, end};
+  }
+
   function renderAvgRankTable(){
     const scope = 'internal';
     const sd = scopedState();
     const entries = getEntries(scope);
     const allDatesAsc = [...new Set(entries.map(e=>e.date))].sort();
-    const start = sd.tableRangeStart || (allDatesAsc[0]||todayStr());
-    const end = sd.tableRangeEnd || (allDatesAsc[allDatesAsc.length-1]||todayStr());
+    const {start, end} = defaultTableRange(sd, allDatesAsc);
     const activeDates = allDatesAsc.filter(d=> d>=start && d<=end);
 
     // 日付ごとに「その日実際に記録された順位」と「ランク外時の扱い順位」を
@@ -6059,8 +6096,7 @@ window.addEventListener("DOMContentLoaded", () => {
     const sd = scopedState();
     const entries = getEntries(scope);
     const allDatesAsc = [...new Set(entries.map(e=>e.date))].sort();
-    const start = sd.tableRangeStart || (allDatesAsc[0]||todayStr());
-    const end = sd.tableRangeEnd || (allDatesAsc[allDatesAsc.length-1]||todayStr());
+    const {start, end} = defaultTableRange(sd, allDatesAsc);
     const activeDates = allDatesAsc.filter(d=> d>=start && d<=end);
     // Require score data on at least half the days in range (min 1) before a
     // member is eligible for the average-score ranking. Without this, someone
