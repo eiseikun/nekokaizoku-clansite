@@ -1116,6 +1116,7 @@ async function lockScreenAdminLogin() {
 /* --- タブ切替 --- */
 function switchTab(tab, fromNav) {
   document.body.classList.toggle("exp-wide", tab === "expedition");
+  if (tab !== "ranking" && window.__startWikiLoad) window.__startWikiLoad();
   closeWikiDrawer();
   ["ranking","tip","roster","expedition","wiki"].forEach(t => {
     document.getElementById(`tab-${t}`).classList.toggle("hidden", t !== tab);
@@ -4385,7 +4386,15 @@ window.addEventListener("DOMContentLoaded", () => {
   const today = getTodayDayChar();
   document.getElementById("todayBadge").textContent = `今日: ${today}曜`;
   updateAdminUI();
-  loadStateFromServer();
+  // Wiki・Tier表の大きなデータ（最大約1MB×3）をランキングと同時に読み込むと、同じ接続が混み合って
+  // ランキングの表示が遅れるため、ランキングが表示できてから（または他のタブを開いた時／最大8秒後）に読み込む。
+  let wikiLoadStarted = false;
+  window.__startWikiLoad = function(){
+    if (wikiLoadStarted) return;
+    wikiLoadStarted = true;
+    loadStateFromServer();
+  };
+  setTimeout(window.__startWikiLoad, 8000);
 });
 </script>
 <script type="module">
@@ -4401,7 +4410,7 @@ window.addEventListener("DOMContentLoaded", () => {
   };
   const fbApp = initializeApp(firebaseConfig);
   // 接続方式を自動判定（通信環境によっては最初の接続が長く止まるのを防ぐ）
-  const db = initializeFirestore(fbApp, { experimentalAutoDetectLongPolling: true });
+  const db = initializeFirestore(fbApp, { experimentalAutoDetectLongPolling: true, experimentalLongPollingOptions: { timeoutSeconds: 5 } });
 
   // All shared data lives under a single collection "clanRanking".
   // Entries (member/clan) used to live as one big array in a single document,
@@ -5629,6 +5638,7 @@ window.addEventListener("DOMContentLoaded", () => {
       app.innerHTML = `<div class="mi-empty" style="padding:60px 0;">⏳ Firestoreに接続中...</div>`;
       return;
     }
+    if(window.__startWikiLoad) window.__startWikiLoad();
     if(state.adminLoggedIn && !expAutoSyncDone){ expAutoSyncDone = true; autoAddMissingFromExp(); }
     const rosterSig = JSON.stringify([settings.members||[], settings.homeClan||'', (settings.visibility && settings.visibility.internal) || null]);
     if(rosterSig !== lastRosterSig){
@@ -7681,6 +7691,15 @@ window.addEventListener("DOMContentLoaded", () => {
   function init(){
     app.innerHTML = `<div class="mi-empty" style="padding:60px 0;">⏳ Firestoreに接続中...</div>`;
     startListeners();
+    // 待ち時間が長いとき、何秒経ったか・どのデータがまだかを表示する
+    const t0 = Date.now();
+    const timer = setInterval(()=>{
+      if(loadedMembers && loadedClans && loadedSettings){ clearInterval(timer); return; }
+      const sec = Math.floor((Date.now()-t0)/1000);
+      if(sec < 3) return;
+      const mark = ok => ok ? '✓' : '…';
+      app.innerHTML = `<div class="mi-empty" style="padding:60px 0;">⏳ Firestoreに接続中... ${sec}秒<div style="font-size:11px;margin-top:8px;">メンバー ${mark(loadedMembers)}　クラン ${mark(loadedClans)}　設定 ${mark(loadedSettings)}</div></div>`;
+    }, 1000);
   }
   window.miApi = {
     openPersonal(){ state.tab = 'personal'; render(); },
