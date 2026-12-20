@@ -5243,6 +5243,9 @@ window.addEventListener("DOMContentLoaded", () => {
       <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="captureTable">📸 画像として保存</button>
     </div>`;
   }
+  // 画像化は「表だけを入れた小さな隠しドキュメント」の中で行う。
+  // サイト全体（巨大な遠征管理iframe・Wiki・画像などを含む）をhtml2canvasで複製すると
+  // 処理が終わらず何も起きなくなるため、遠征管理ページと同じ“軽い環境”で画像化する。
   async function captureTableAsImage(){
     if(typeof html2canvas === 'undefined'){
       showToast('画像化ライブラリの読み込みに失敗しました');
@@ -5250,59 +5253,100 @@ window.addEventListener("DOMContentLoaded", () => {
     }
     const el = document.getElementById('mi-capture-area');
     if(!el){ showToast('キャプチャ対象が見つかりません'); return; }
+    if(captureTableAsImage._busy) return;
+    captureTableAsImage._busy = true;
 
-    // Temporarily force only the *actually overflowing* horizontally-scrollable
-    // tables to their full natural width, so wide tables (e.g. the cross-server
-    // weekday matrix) aren't clipped. Narrow tables that already fit are left
-    // completely untouched so their normal centered/balanced layout is preserved.
-    const scrollers = Array.from(el.querySelectorAll('.mi-scroll-x'))
-      .filter(s => s.scrollWidth > s.clientWidth + 1);
-    const prevScrollerStyles = scrollers.map(s=>({el:s, overflow:s.style.overflow, width:s.style.width, maxWidth:s.style.maxWidth}));
-    scrollers.forEach(s=>{
-      s.style.overflow = 'visible';
-      s.style.width = 'max-content';
-      s.style.maxWidth = 'none';
-    });
-    const prevElWidth = el.style.width, prevElMaxWidth = el.style.maxWidth;
-    let fullWidth = el.offsetWidth;
-    if(scrollers.length){
-      fullWidth = Math.max(el.scrollWidth, el.offsetWidth, ...scrollers.map(s=>s.scrollWidth), 1);
-      el.style.width = fullWidth + 'px';
-      el.style.maxWidth = 'none';
-    }
+    // 生成中の表示（render()を使わないので画面は作り直されない）
+    const pill = document.createElement('div');
+    pill.textContent = '⏳ 画像を生成中…';
+    pill.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:rgba(35,31,30,.92);color:#fff;padding:10px 18px;border-radius:999px;font-size:12.5px;font-weight:700;z-index:100000;';
+    document.body.appendChild(pill);
 
-    let canvas;
+    const dark = document.body.classList.contains('admin-mode');
+    const bgColor = dark ? '#1E2430' : '#FFFFFF';
+    let iframe = null, canvas = null, errMsg = '';
     try{
-      canvas = await html2canvas(el, {
-        backgroundColor:(document.body.classList.contains('admin-mode')?'#1E2430':'#FFFFFF'),
-        scale:2,
-        useCORS:true,
-        width: fullWidth,
-        windowWidth: fullWidth + 40,
-        ignoreElements: (node)=> node.tagName === 'IFRAME'
+      // 横スクロールで隠れている部分も含めた「本来の幅」（画面の表は触らない）
+      const baseW = Math.ceil(el.offsetWidth);
+      let fullWidth = baseW;
+      el.querySelectorAll('.mi-scroll-x').forEach(s=>{
+        const extra = s.scrollWidth - s.clientWidth;
+        if(extra > 1) fullWidth = Math.max(fullWidth, baseW + extra);
       });
+      const estH = Math.max(1, Math.ceil(el.scrollHeight));
+
+      // 隠しiframeを作り、現在のスタイルと表だけを入れる
+      iframe = document.createElement('iframe');
+      iframe.setAttribute('aria-hidden','true');
+      iframe.style.cssText = `position:fixed;left:-99999px;top:0;width:${fullWidth + 120}px;height:800px;border:0;visibility:hidden;`;
+      document.body.appendChild(iframe);
+      const idoc = iframe.contentDocument;
+
+      const styleHtml = Array.from(document.querySelectorAll('style')).map(s=>`<style>${s.textContent}</style>`).join('');
+      const linkEls = Array.from(document.querySelectorAll('link[rel="stylesheet"]')).map(l=>l.href).filter(Boolean);
+      const linkHtml = linkEls.map(h=>`<link rel="stylesheet" href="${h}">`).join('');
+      idoc.open();
+      idoc.write(`<!DOCTYPE html><html class="${document.documentElement.className}"><head><meta charset="utf-8">${linkHtml}${styleHtml}</head><body class="${document.body.className}"></body></html>`);
+      idoc.close();
+
+      idoc.documentElement.style.cssText = 'padding:0;margin:0;';
+      idoc.body.style.cssText = `margin:0;padding:0;overflow:visible;background:${bgColor};`;
+
+      // 元と同じ入れ物（#mi-root > .mi-wrap）を再現して、スタイルが同じように効くようにする
+      const srcRoot = el.closest('#mi-root'), srcWrap = el.closest('.mi-wrap');
+      const root = idoc.createElement('div'); root.id = 'mi-root';
+      if(srcRoot) root.className = srcRoot.className;
+      const wrap = idoc.createElement('div'); wrap.id = 'mi-app';
+      wrap.className = srcWrap ? srcWrap.className : 'mi-wrap';
+      wrap.style.maxWidth = 'none'; wrap.style.margin = '0'; wrap.style.width = 'max-content'; wrap.style.minWidth = baseW + 'px';
+      root.appendChild(wrap); idoc.body.appendChild(root);
+      const target = idoc.importNode(el, true);
+      target.style.width = fullWidth + 'px';
+      target.style.maxWidth = 'none';
+      wrap.appendChild(target);
+      target.querySelectorAll('.mi-scroll-x').forEach(s=>{
+        s.style.overflow = 'visible'; s.style.width = 'max-content'; s.style.maxWidth = 'none';
+      });
+
+      // フォント・外部CSSの読み込みを少し待つ（最大4秒）
+      await Promise.race([
+        (async()=>{ try{ if(idoc.fonts && idoc.fonts.ready) await idoc.fonts.ready; }catch(_){} })(),
+        new Promise(r=>setTimeout(r,4000))
+      ]);
+      await new Promise(r=>setTimeout(r,60));
+
+      // 大きすぎる画像はスマホで作れないので、サイズに応じて倍率を自動で下げる
+      const w = Math.max(1, Math.ceil(target.scrollWidth || fullWidth));
+      const h = Math.max(estH, Math.ceil(target.scrollHeight || estH));
+      let scale = Math.min(2, Math.sqrt(14000000 / (w * h)), 16000 / Math.max(w, h));
+      scale = Math.max(0.3, Math.floor(scale * 100) / 100);
+
+      const render = html2canvas(target, {
+        backgroundColor: bgColor,
+        scale,
+        useCORS: true,
+        logging: false,
+        imageTimeout: 8000
+      });
+      const timeout = new Promise((_,rej)=> setTimeout(()=> rej(new Error('timeout')), 60000));
+      canvas = await Promise.race([render, timeout]);
     }catch(err){
       console.error(err);
-    } finally {
-      // restore original styles right away, regardless of success — no need
-      // to keep the layout expanded once the canvas has been rendered
-      el.style.width = prevElWidth;
-      el.style.maxWidth = prevElMaxWidth;
-      prevScrollerStyles.forEach(p=>{
-        p.el.style.overflow = p.overflow;
-        p.el.style.width = p.width;
-        p.el.style.maxWidth = p.maxWidth;
-      });
+      errMsg = (err && err.message === 'timeout') ? '（時間切れ）' : '';
+    }finally{
+      if(iframe && iframe.parentNode) iframe.parentNode.removeChild(iframe);
+      if(pill.parentNode) pill.parentNode.removeChild(pill);
+      captureTableAsImage._busy = false;
     }
-    if(!canvas){
-      showToast('画像の生成に失敗しました');
+    if(!canvas || !canvas.width || !canvas.height){
+      showToast('画像の生成に失敗しました' + errMsg);
       return;
     }
 
     try{
       await new Promise(resolve=>{
         canvas.toBlob(async (blob)=>{
-          if(!blob){ resolve(); return; }
+          if(!blob){ showToast('画像の生成に失敗しました'); resolve(); return; }
           const filename = `ranking_table_${todayStr()}.png`;
           try{
             const file = new File([blob], filename, {type:'image/png'});
@@ -5312,13 +5356,14 @@ window.addEventListener("DOMContentLoaded", () => {
               return;
             }
           }catch(shareErr){
-            // user cancelled the share sheet, or share failed — fall back to direct download below
+            if(shareErr && shareErr.name === 'AbortError'){ resolve(); return; } // 共有メニューを閉じただけ
+            // 共有できなかったときは、下の直接ダウンロードに切り替える
           }
           const url = URL.createObjectURL(blob);
           const a = document.createElement('a');
           a.href = url; a.download = filename;
           document.body.appendChild(a); a.click(); document.body.removeChild(a);
-          URL.revokeObjectURL(url);
+          setTimeout(()=>URL.revokeObjectURL(url), 4000);
           resolve();
         }, 'image/png');
       });
