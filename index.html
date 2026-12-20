@@ -459,7 +459,7 @@ body.admin-mode .border-emerald-300{border-color:#3F7A55!important}
 
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js" defer></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <meta name="description" content="ねこ海賊団クランの魔物襲来ランキング・遠征ログ・攻略Wiki・スキルTier表">
 <meta property="og:title" content="ねこ海賊団｜クランサイト">
 <meta property="og:description" content="魔物襲来ランキング・遠征ログ・攻略Wiki・スキルTier表">
@@ -5243,177 +5243,89 @@ window.addEventListener("DOMContentLoaded", () => {
       <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="captureTable">📸 画像として保存</button>
     </div>`;
   }
-  // 画像化ライブラリ（読み込めていなければ予備のCDNから読み込む）
-  function ensureHtml2Canvas(){
-    if(typeof html2canvas !== 'undefined') return Promise.resolve(true);
-    const urls = [
-      'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
-      'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js'
-    ];
-    return urls.reduce((p,u)=>p.then(ok=> ok || new Promise(res=>{
-      const s = document.createElement('script');
-      s.src = u;
-      s.onload = ()=> res(typeof html2canvas !== 'undefined');
-      s.onerror = ()=> res(false);
-      document.head.appendChild(s);
-    })), Promise.resolve(false));
-  }
-
-  // 画像のプレビュー表示（保存・共有は「ここで押した瞬間」に実行するので、スマホでも埋め込み表示でも確実に動く）
-  function closeCaptureModal(){
-    const ov = document.getElementById('mi-capture-overlay');
-    if(ov){
-      if(ov._url) URL.revokeObjectURL(ov._url);
-      ov.remove();
-    }
-  }
-  function showCaptureOverlay(opts){
-    closeCaptureModal();
-    const dark = document.body.classList.contains('admin-mode');
-    const bg = dark ? '#1E2430' : '#FFFFFF', fg = dark ? '#E9E7E0' : '#231F1E';
-    const bd = dark ? '#3A4256' : '#E5DED4', sub = dark ? '#9AA3B8' : '#6E6762';
-    const ov = document.createElement('div');
-    ov.id = 'mi-capture-overlay';
-    ov.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;padding:10px;';
-    const card = document.createElement('div');
-    card.style.cssText = `background:${bg};color:${fg};border:1px solid ${bd};border-radius:14px;max-width:min(96vw,900px);width:100%;max-height:92vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 20px 50px rgba(0,0,0,.5);`;
-    ov.appendChild(card);
-    const mkBtn = (label, primary)=>{
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.textContent = label;
-      b.style.cssText = `padding:9px 16px;border-radius:999px;font-size:13px;font-weight:700;cursor:pointer;border:1px solid ${primary?'#1E5A8C':bd};background:${primary?'#1E5A8C':'transparent'};color:${primary?'#fff':fg};`;
-      return b;
-    };
-    const msg = document.createElement('div');
-    msg.style.cssText = 'padding:14px 16px;font-size:13px;font-weight:700;';
-    msg.textContent = opts.message || '';
-    card.appendChild(msg);
-
-    if(opts.blob){
-      const url = URL.createObjectURL(opts.blob);
-      ov._url = url;
-      const wrap = document.createElement('div');
-      wrap.style.cssText = `overflow:auto;-webkit-overflow-scrolling:touch;flex:1;min-height:80px;border-top:1px solid ${bd};border-bottom:1px solid ${bd};background:${dark?'#141923':'#F3F6F9'};padding:8px;text-align:center;`;
-      const img = document.createElement('img');
-      img.src = url;
-      img.alt = '保存用画像';
-      img.style.cssText = 'max-width:100%;height:auto;display:inline-block;';
-      wrap.appendChild(img);
-      card.appendChild(wrap);
-    }
-    const hint = document.createElement('div');
-    hint.style.cssText = `padding:8px 16px 0;font-size:11px;color:${sub};line-height:1.6;`;
-    hint.textContent = opts.hint || '';
-    if(opts.hint) card.appendChild(hint);
-
-    const bar = document.createElement('div');
-    bar.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;padding:12px 16px;';
-    if(opts.blob){
-      const filename = opts.filename;
-      const file = new File([opts.blob], filename, {type:'image/png'});
-      if(navigator.canShare && navigator.canShare({files:[file]})){
-        const sh = mkBtn('📤 共有・保存', true);
-        sh.onclick = async ()=>{
-          try{ await navigator.share({files:[file], title:filename}); }
-          catch(e){ if(!(e && e.name === 'AbortError')) hint.textContent = '共有できませんでした。「ダウンロード」または画像の長押しで保存してください。'; hint.style.display=''; if(!hint.parentNode) card.insertBefore(hint, bar); }
-        };
-        bar.appendChild(sh);
-      }
-      const dl = mkBtn('📥 ダウンロード', !(navigator.canShare && navigator.canShare({files:[file]})));
-      dl.onclick = ()=>{
-        const a = document.createElement('a');
-        a.href = ov._url; a.download = filename;
-        document.body.appendChild(a); a.click(); document.body.removeChild(a);
-      };
-      bar.appendChild(dl);
-    }
-    const cl = mkBtn('閉じる', false);
-    cl.onclick = closeCaptureModal;
-    bar.appendChild(cl);
-    card.appendChild(bar);
-    ov.addEventListener('click', e=>{ if(e.target === ov && !opts.busy) closeCaptureModal(); });
-    document.body.appendChild(ov);
-    return ov;
-  }
-
-  let _capturing = false;
   async function captureTableAsImage(){
-    if(_capturing) return;
+    if(typeof html2canvas === 'undefined'){
+      showToast('画像化ライブラリの読み込みに失敗しました');
+      return;
+    }
     const el = document.getElementById('mi-capture-area');
     if(!el){ showToast('キャプチャ対象が見つかりません'); return; }
-    _capturing = true;
-    showCaptureOverlay({message:'⏳ 画像を生成中です…', busy:true});
+
+    // Temporarily force only the *actually overflowing* horizontally-scrollable
+    // tables to their full natural width, so wide tables (e.g. the cross-server
+    // weekday matrix) aren't clipped. Narrow tables that already fit are left
+    // completely untouched so their normal centered/balanced layout is preserved.
+    const scrollers = Array.from(el.querySelectorAll('.mi-scroll-x'))
+      .filter(s => s.scrollWidth > s.clientWidth + 1);
+    const prevScrollerStyles = scrollers.map(s=>({el:s, overflow:s.style.overflow, width:s.style.width, maxWidth:s.style.maxWidth}));
+    scrollers.forEach(s=>{
+      s.style.overflow = 'visible';
+      s.style.width = 'max-content';
+      s.style.maxWidth = 'none';
+    });
+    const prevElWidth = el.style.width, prevElMaxWidth = el.style.maxWidth;
+    let fullWidth = el.offsetWidth;
+    if(scrollers.length){
+      fullWidth = Math.max(el.scrollWidth, el.offsetWidth, ...scrollers.map(s=>s.scrollWidth), 1);
+      el.style.width = fullWidth + 'px';
+      el.style.maxWidth = 'none';
+    }
+
+    let canvas;
     try{
-      if(!(await ensureHtml2Canvas())){
-        throw new Error('画像化ライブラリを読み込めませんでした（通信環境や広告ブロックをご確認ください）');
-      }
-      try{ if(document.fonts && document.fonts.ready) await document.fonts.ready; }catch(_){}
-
-      // 横スクロールで隠れている部分も含めた「本来の幅」を、画面を触らずに計算する
-      const baseW = Math.ceil(el.offsetWidth);
-      let fullWidth = baseW;
-      el.querySelectorAll('.mi-scroll-x').forEach(s=>{
-        const extra = s.scrollWidth - s.clientWidth;
-        if(extra > 1) fullWidth = Math.max(fullWidth, baseW + extra);
-      });
-      const rect = el.getBoundingClientRect();
-      const estH = Math.max(1, Math.ceil(el.scrollHeight));
-
-      // スマホ（iOS等）は巨大なcanvasを作れないため、画像サイズに応じて倍率を自動で下げる
-      const MAX_AREA = 14000000, MAX_DIM = 16000;
-      let scale = Math.min(2, Math.sqrt(MAX_AREA / (fullWidth * estH)), MAX_DIM / Math.max(fullWidth, estH));
-      scale = Math.max(0.3, Math.floor(scale * 100) / 100);
-
-      const renderPromise = html2canvas(el, {
-        backgroundColor: (document.body.classList.contains('admin-mode') ? '#1E2430' : '#FFFFFF'),
-        scale,
-        useCORS: true,
-        logging: false,
-        imageTimeout: 8000,
+      canvas = await html2canvas(el, {
+        backgroundColor:(document.body.classList.contains('admin-mode')?'#1E2430':'#FFFFFF'),
+        scale:2,
+        useCORS:true,
         width: fullWidth,
-        scrollX: 0,
-        scrollY: 0,
-        windowWidth: Math.ceil(rect.left + fullWidth + 40),
-        // 画面上の表は一切いじらず、複製側だけ幅を広げる（画面が崩れない）
-        onclone: (doc, cloneEl)=>{
-          cloneEl.style.width = fullWidth + 'px';
-          cloneEl.style.maxWidth = 'none';
-          cloneEl.querySelectorAll('.mi-scroll-x').forEach(s=>{
-            s.style.overflow = 'visible';
-            s.style.width = 'max-content';
-            s.style.maxWidth = 'none';
-          });
-        }
-      });
-      const timeout = new Promise((_,rej)=> setTimeout(()=> rej(new Error('時間がかかりすぎたため中断しました')), 60000));
-      const canvas = await Promise.race([renderPromise, timeout]);
-      if(!canvas || !canvas.width || !canvas.height) throw new Error('空の画像が生成されました');
-
-      let blob = await new Promise(res=> canvas.toBlob(b=>res(b), 'image/png'));
-      if(!blob){
-        // toBlobが使えない環境向けの予備（dataURL経由）
-        const bin = atob(canvas.toDataURL('image/png').split(',')[1] || '');
-        const bytes = new Uint8Array(bin.length);
-        for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
-        blob = new Blob([bytes], {type:'image/png'});
-      }
-      if(!blob || !blob.size) throw new Error('画像データを作成できませんでした');
-
-      showCaptureOverlay({
-        message: '✓ 画像ができました',
-        blob,
-        filename: `ranking_table_${todayStr()}.png`,
-        hint: '「共有・保存」または「ダウンロード」で保存できます。うまくいかない場合は、画像を長押し（PCは右クリック）して保存してください。'
+        windowWidth: fullWidth + 40,
+        ignoreElements: (node)=> node.tagName === 'IFRAME'
       });
     }catch(err){
       console.error(err);
-      showCaptureOverlay({
-        message: '画像の生成に失敗しました：' + (err && err.message ? err.message : String(err)),
-        hint: '時間をおいてもう一度お試しください。'
+    } finally {
+      // restore original styles right away, regardless of success — no need
+      // to keep the layout expanded once the canvas has been rendered
+      el.style.width = prevElWidth;
+      el.style.maxWidth = prevElMaxWidth;
+      prevScrollerStyles.forEach(p=>{
+        p.el.style.overflow = p.overflow;
+        p.el.style.width = p.width;
+        p.el.style.maxWidth = p.maxWidth;
       });
-    }finally{
-      _capturing = false;
+    }
+    if(!canvas){
+      showToast('画像の生成に失敗しました');
+      return;
+    }
+
+    try{
+      await new Promise(resolve=>{
+        canvas.toBlob(async (blob)=>{
+          if(!blob){ resolve(); return; }
+          const filename = `ranking_table_${todayStr()}.png`;
+          try{
+            const file = new File([blob], filename, {type:'image/png'});
+            if(navigator.canShare && navigator.canShare({files:[file]})){
+              await navigator.share({files:[file], title:filename});
+              resolve();
+              return;
+            }
+          }catch(shareErr){
+            // user cancelled the share sheet, or share failed — fall back to direct download below
+          }
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = filename;
+          document.body.appendChild(a); a.click(); document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+          resolve();
+        }, 'image/png');
+      });
+      showToast('画像を保存しました');
+    }catch(err){
+      console.error(err);
+      showToast('画像の生成に失敗しました');
     }
   }
 
