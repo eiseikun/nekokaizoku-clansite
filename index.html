@@ -81,6 +81,7 @@
     .wiki-body hr { border: 0; border-top: 1px dashed var(--border-line); margin: 1rem 0; }
     .wiki-body strong { font-weight: 700; color: #1E1A18; }
     .wiki-body p { margin-bottom: .7rem; }
+    .wiki-body .wiki-spacer { height: 1.2rem; }
     .wiki-body ul { list-style: disc; padding-left: 1.25rem; margin-bottom: .8rem; }
     .wiki-body li { margin-bottom: .35rem; }
     .wiki-body .memo-note { background: #FBF6EC; border-left: 3px solid #D69E2E; padding: .65rem .85rem; margin: .8rem 0; font-size: .85rem; color: #4A3E28; }
@@ -3810,6 +3811,7 @@ function openWikiGuideModal() {
         <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-900 leading-relaxed">
           <div class="font-bold">✨ ラクに書くコツ</div>
           <div class="mt-0.5">・編集画面の<strong>上のボタン</strong>を押すと記号が自動で入ります。</div>
+          <div>・<strong>空行を2回以上</strong>入れると、増やした行のぶんだけ余白があきます（空行1回は今まで通り段落の区切り）。</div>
           <div>・記号のあとの<strong>スペースは無くてもOK</strong>！（例：<code>-項目</code> <code>&gt;メモ</code> <code>##見出し</code> や全角 <code>・</code> <code>＞</code> でも自動変換されます）</div>
         </div>
 
@@ -4214,7 +4216,7 @@ function _formatWikiInline(text) {
 }
 
 function formatWikiMd(raw) {
-  let html = "", inList = false, memoBuf = [];
+  let html = "", inList = false, memoBuf = [], blankRun = 0;
   const flushList = () => { if (inList) { html += "</ul>"; inList = false; } };
   const flushMemo = () => {
     if (memoBuf.length) {
@@ -4225,7 +4227,10 @@ function formatWikiMd(raw) {
 
   String(raw || "").replace(/\r\n/g, "\n").split("\n").forEach(line => {
     const t = line.trim();
-    if (!t) { flushList(); flushMemo(); return; }
+    if (!t) { flushList(); flushMemo(); blankRun++; return; }
+    // 空行1つ＝通常の段落区切り。2つ以上続いたら、増えた1行ごとに余白を入れる（先頭・末尾の空行は無視）
+    if (blankRun >= 2 && html) html += '<div class="wiki-spacer"></div>'.repeat(Math.min(blankRun - 1, 10));
+    blankRun = 0;
 
     const im = t.match(/^!\[(.*?)\]\((img:[a-zA-Z0-9_-]+|https?:\/\/[^\s)]+|data:image\/[^)]+)\)$/);
     if (im) {
