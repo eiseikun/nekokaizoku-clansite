@@ -86,9 +86,9 @@
     .wiki-body .memo-note { background: #FBF6EC; border-left: 3px solid #D69E2E; padding: .65rem .85rem; margin: .8rem 0; font-size: .85rem; color: #4A3E28; }
     .wiki-body img { max-width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--border-line); margin: .75rem 0; }
     .wiki-body .wc-r { color: #C0392B; }
+    .wiki-body .wc-c { color: #0E9FC9; }
     .wiki-body .wc-b { color: #1F5FBF; }
-    .wiki-body .wc-g { color: #2E7D32; }
-    .wiki-body .wc-o { color: #D9730D; }
+    .wiki-body .wc-y { color: #B8860B; }
     .wiki-body .wc-p { color: #7B3FB8; }
     .wiki-body [class^="wc-"] strong { color: inherit; }
     #wikiDrawerPanel { transition: transform .22s cubic-bezier(.2,.8,.2,1); }
@@ -384,9 +384,9 @@ body.admin-mode .wiki-body h4{color:#E8ECF2;}
 body.admin-mode .wiki-body strong{color:#fff;}
 body.admin-mode .wiki-body .memo-note{background:#33301F;color:#E8D9A8;}
 body.admin-mode .wiki-body .wc-r{color:#FF8A80;}
+body.admin-mode .wiki-body .wc-c{color:#6FD6F0;}
 body.admin-mode .wiki-body .wc-b{color:#7FB8E8;}
-body.admin-mode .wiki-body .wc-g{color:#6FD08A;}
-body.admin-mode .wiki-body .wc-o{color:#FFB74D;}
+body.admin-mode .wiki-body .wc-y{color:#FFE066;}
 body.admin-mode .wiki-body .wc-p{color:#C9A8F5;}
 body.admin-mode #mi-root,body.admin-mode #mi-roster-admin{--bg:#161B24;--bg-panel:#1E2430;--bg-panel2:#262D3A;--bg-panel3:#2A3140;--border:#3A4352;--border-soft:#2F3846;--gold:#7FB8E8;--gold-soft:#7FB8E8;--blood:#FF8A80;--blood-bright:#FF8A80;--cyan:#5FD0B8;--text:#E8ECF2;--text-dim:#A3ADBB;--text-faint:#7F8A9A;--up:#6FD08A;--down:#FF8A80;}
 body.admin-mode #mi-root .mi-scope-btn.active,body.admin-mode .mi-pill.active{background:#1F3347;border-color:#4F8CC0;color:#9CCBF0;}
@@ -587,7 +587,7 @@ body.admin-mode .border-emerald-300{border-color:#3F7A55!important}
                 <button type="button" onclick="insertWikiFmt('note')" class="px-2 py-1 rounded bg-[#FBF6EC] border border-[#E6CE9A] text-[11px] font-bold text-[#6A5220] hover:bg-[#F5EBD6]">メモ枠</button>
                 <button type="button" onclick="insertWikiFmt('bold')" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold text-[#231F1E] hover:bg-[#F3EFE8]">太字</button>
                 <button type="button" onclick="insertWikiFmt('hr')" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold text-[#6E6762] hover:bg-[#F3EFE8]">区切り線</button>
-                <span class="text-[10px] text-[#8C8279] ml-1">文字色</span><button type="button" onclick="insertWikiFmt('color:赤')" title="選んだ文字を赤色にする" style="color:#C0392B" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">赤</button><button type="button" onclick="insertWikiFmt('color:青')" title="選んだ文字を青色にする" style="color:#1F5FBF" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">青</button><button type="button" onclick="insertWikiFmt('color:緑')" title="選んだ文字を緑色にする" style="color:#2E7D32" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">緑</button><button type="button" onclick="insertWikiFmt('color:橙')" title="選んだ文字を橙色にする" style="color:#D9730D" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">橙</button><button type="button" onclick="insertWikiFmt('color:紫')" title="選んだ文字を紫色にする" style="color:#7B3FB8" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">紫</button>
+                <span class="text-[10px] text-[#8C8279] ml-1">文字色</span><button type="button" onclick="insertWikiFmt('color:赤')" title="選んだ文字を赤色にする" style="color:#C0392B" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">赤</button><button type="button" onclick="insertWikiFmt('color:水色')" title="選んだ文字を水色にする" style="color:#0E9FC9" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">水色</button><button type="button" onclick="insertWikiFmt('color:青')" title="選んだ文字を青にする" style="color:#1F5FBF" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">青</button><button type="button" onclick="insertWikiFmt('color:黄色')" title="選んだ文字を黄色にする" style="color:#B8860B" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">黄色</button><button type="button" onclick="insertWikiFmt('color:紫')" title="選んだ文字を紫にする" style="color:#7B3FB8" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">紫</button>
               </div>
               <textarea id="editWikiBodyInput" rows="12" placeholder="上のボタンで書式を挿入できます。&#10;例:&#10;## 見出し&#10;- 箇条書き&#10;> 補足メモ" class="w-full text-xs border border-[#D8CFC2] rounded-md p-2.5 leading-relaxed font-mono"></textarea>
               <div id="editWikiPreviewBox" class="hidden min-h-[200px] p-3.5 rounded-md border border-[#E5DED4] bg-white wiki-body text-sm"></div>
@@ -3857,7 +3857,7 @@ function openWikiGuideModal() {
                 <code class="font-mono">{赤:大事な文字}</code>
                 <span>→ <span style="color:#C0392B;font-weight:700">大事な文字</span></span>
               </div>
-              <div class="text-[10px] text-[#6E6762]">使える色：赤・青・緑・橙・紫。文字を選んでから、上の<strong>文字色ボタン</strong>を押すと自動で入ります。</div>
+              <div class="text-[10px] text-[#6E6762]">使える色：赤・水色・青・黄色・紫。文字を選んでから、上の<strong>文字色ボタン</strong>を押すと自動で入ります。</div>
             </div>
             <div class="flex items-center justify-between gap-2 p-2 rounded bg-[#F3F6F9]">
               <code class="font-mono">---</code>
@@ -4182,11 +4182,11 @@ function renderWiki() {
   document.getElementById("wikiPageBody").innerHTML = formatWikiMd(cur.body);
 }
 
-const WIKI_COLOR_CLASS = { "赤":"r", "青":"b", "緑":"g", "橙":"o", "紫":"p" };
+const WIKI_COLOR_CLASS = { "赤":"r", "水色":"c", "青":"b", "黄色":"y", "紫":"p", "緑":"c", "橙":"y" }; // 緑・橙は旧タグ（互換用）
 function _formatWikiInline(text) {
   return esc(text)
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
-    .replace(/[{｛](赤|青|緑|橙|紫)[:：](.+?)[}｝]/g, (m, c, t) => `<span class="wc-${WIKI_COLOR_CLASS[c]}">${t}</span>`);
+    .replace(/[{｛](赤|水色|青|黄色|紫|緑|橙)[:：](.+?)[}｝]/g, (m, c, t) => `<span class="wc-${WIKI_COLOR_CLASS[c]}">${t}</span>`);
 }
 
 function formatWikiMd(raw) {
