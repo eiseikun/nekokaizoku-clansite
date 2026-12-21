@@ -299,11 +299,14 @@
   .mi-cal-cell.mi-cal-empty{cursor:default;background:transparent;}
 
   .mi-lockgate{text-align:center;padding:26px 10px;}
-  .mi-modal-backdrop{position:fixed;inset:0;background:rgba(5,6,10,.72);z-index:200;display:flex;align-items:flex-end;justify-content:center;backdrop-filter:blur(2px);}
-  .mi-modal{background:var(--bg-panel);border:1px solid var(--border);border-radius:16px 16px 0 0;width:100%;max-width:480px;max-height:80vh;overflow-y:auto;padding:18px;}
+  .mi-modal-backdrop{position:fixed;inset:0;background:rgba(5,6,10,.72);z-index:200;display:flex;align-items:flex-end;justify-content:center;backdrop-filter:blur(2px);overscroll-behavior:contain;}
+  /* モーダル本体はスクロールさせず、見出し(閉じるボタン)を固定して中身だけスクロールする */
+  .mi-modal{background:var(--bg-panel);border:1px solid var(--border);border-radius:16px 16px 0 0;width:100%;max-width:480px;max-height:80vh;max-height:80dvh;display:flex;flex-direction:column;overflow:hidden;padding:0;}
+  .mi-modal-head{flex:none;display:flex;justify-content:space-between;align-items:flex-start;gap:8px;padding:16px 18px 12px;border-bottom:1px solid var(--border-soft);}
+  .mi-modal-body{flex:1 1 auto;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding:14px 18px calc(18px + env(safe-area-inset-bottom,0px));}
   @media (min-width:560px){
     .mi-modal-backdrop{align-items:center;padding:20px;}
-    .mi-modal{border-radius:16px;max-height:76vh;}
+    .mi-modal{border-radius:16px;max-height:76vh;max-height:76dvh;}
   }
   .mi-lock-icon{font-size:28px;margin-bottom:10px;opacity:.7;}
   .mi-err{color:var(--down);font-size:12px;margin-top:8px;}
@@ -1124,6 +1127,7 @@ function switchTab(tab, fromNav) {
     if (b) { b.classList.toggle("text-[#1E5A8C]", t === tab); b.classList.toggle("text-[#6E6762]", t !== tab); }
   });
   syncPersonalBtn();
+  if (window.__miSyncScrollLock) window.__miSyncScrollLock();
   if (tab === "roster") renderRosterView();
   if (tab === "expedition") renderExpeditionMain();
   if (tab === "wiki") {
@@ -5630,6 +5634,33 @@ window.addEventListener("DOMContentLoaded", () => {
       showToast(`遠征にいて名簿にいなかった${plan.toAdd.length}人を名簿に追加しました：${plan.toAdd.map(r=>r.name).join('、')}`);
     }catch(e){ console.error(e); }
   }
+  // モーダル表示中は背面ページをスクロールさせない（iOS Safari対策でbodyをfixedにして位置を保存・復元）
+  let miScrollLockY = null;
+  function miSyncScrollLock(){
+    const tabEl = document.getElementById('tab-ranking');
+    const tabVisible = !!tabEl && !tabEl.classList.contains('hidden');
+    const need = !!(state.modal && tabVisible && app.querySelector('.mi-modal-backdrop'));
+    const b = document.body;
+    if(need && miScrollLockY===null){
+      miScrollLockY = window.pageYOffset || document.documentElement.scrollTop || 0;
+      b.style.position = 'fixed';
+      b.style.top = (-miScrollLockY) + 'px';
+      b.style.left = '0';
+      b.style.right = '0';
+      b.style.width = '100%';
+    } else if(!need && miScrollLockY!==null){
+      const y = miScrollLockY;
+      miScrollLockY = null;
+      b.style.position = '';
+      b.style.top = '';
+      b.style.left = '';
+      b.style.right = '';
+      b.style.width = '';
+      window.scrollTo(0, y);
+    }
+  }
+  window.__miSyncScrollLock = miSyncScrollLock;
+
   function render(){
     state.adminLoggedIn = !!(window.__siteIsAdmin && window.__siteIsAdmin());
     state.personalLoggedIn = !!(window.__siteIsPersonal && window.__siteIsPersonal());
@@ -5657,6 +5688,9 @@ window.addEventListener("DOMContentLoaded", () => {
     // preserve horizontal scroll position of pill rows across full re-renders
     const scrollPositions = {};
     app.querySelectorAll('[data-preserve-scroll]').forEach(el=>{ scrollPositions[el.id]=el.scrollLeft; });
+    // 再描画（トースト消去・Firestore更新など）でモーダルの中身のスクロール位置が先頭に戻らないよう保持
+    const prevModalBody = app.querySelector('.mi-modal-body');
+    const prevModalScroll = prevModalBody ? prevModalBody.scrollTop : 0;
 
     app.innerHTML = `
       ${renderTabs()}
@@ -5674,6 +5708,11 @@ window.addEventListener("DOMContentLoaded", () => {
       const el = document.getElementById(id);
       if(el) el.scrollLeft = scrollPositions[id];
     });
+    if(prevModalBody){
+      const mb = app.querySelector('.mi-modal-body');
+      if(mb) mb.scrollTop = prevModalScroll;
+    }
+    miSyncScrollLock();
   }
 
   function renderAdminButtonRow(){
@@ -5785,13 +5824,14 @@ window.addEventListener("DOMContentLoaded", () => {
     return `
       <div class="mi-modal-backdrop" data-action="closeModal">
         <div class="mi-modal" data-action="noop">
-          <div style="display:flex;justify-content:space-between;align-items:start;margin-bottom:14px;">
+          <div class="mi-modal-head">
             <div>
               <div class="mi-panel-title" style="margin:0;">${esc(name)} の履歴</div>
               ${formerNames.length ? `<div style="font-size:11px;color:var(--text-faint);margin-top:4px;">旧：${formerNames.map(n=>esc(n)).join('、')}</div>` : ''}
             </div>
-            <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="closeModal">閉じる</button>
+            <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="closeModal" style="flex:none;">閉じる</button>
           </div>
+          <div class="mi-modal-body">
           ${scope==='internal' ? `
           <div style="font-size:12.5px;font-weight:700;margin:0 0 6px;">🏅 曜日別 自己ベスト</div>
           <div class="mi-scroll-x">
@@ -5807,6 +5847,7 @@ window.addEventListener("DOMContentLoaded", () => {
             <thead><tr><th>日付</th><th style="text-align:center;">順位</th><th style="text-align:center;">スコア</th></tr></thead>
             <tbody>${rows || `<tr><td colspan="3" style="text-align:center;color:var(--text-faint);padding:20px 0;">データがありません</td></tr>`}</tbody>
           </table>
+          </div>
           </div>
         </div>
       </div>`;
