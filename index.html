@@ -4267,7 +4267,8 @@ function formatWikiMd(raw) {
     let cur = srcLines[i];
     while (SOFT_BR_END.test(cur)) {
       const head = cur.replace(SOFT_BR_END, "");
-      if (i + 1 < srcLines.length && srcLines[i + 1].trim()) {
+      const nx = (srcLines[i + 1] || "").trim();
+      if (nx && !/^!\[.*?\]\(.+\)$/.test(nx)) { // 次が空行・画像行のときは、つながない
         i++;
         cur = head + "\u0000" + srcLines[i].replace(/\s+$/, ""); // 行頭のスペースは残す
       } else {
@@ -4398,7 +4399,9 @@ function saveWikiEdit() {
   p.body = wikiExpandImages(document.getElementById("editWikiBodyInput").value);
   p.updatedAt = getTodayDateStr();
   wikiDraftPageId = null; // 保存したので下書き扱いを解除
-  saveState(); cancelWikiEdit(); renderWiki();
+  _saveLocalCache(); cancelWikiEdit(); renderWiki();
+  // 自動保存は失敗しても画面に出ず、再読み込みで内容が消えて初めて気づくため、すぐ保存して失敗したら知らせる
+  pushStateToServer(true);
 }
 function createNewWikiPage() {
   // いま見ているページと同じカテゴリを初期値にする（プルダウンから他のカテゴリや新規カテゴリにも変えられる）
@@ -4445,7 +4448,9 @@ async function executeWikiDeleteWithPassword() {
 async function handleWikiImageUpload(e) {
   const f = e.target.files?.[0]; if (!f) return;
   try {
-    const dataUrl = await compressImageToDataUrl(f, 800, 0.78);
+    let dataUrl = await compressImageToDataUrl(f, 800, 0.78);
+    if (dataUrl.length > 220000) dataUrl = await compressImageToDataUrl(f, 800, 0.62); // 画像1枚あたりを小さく保つ
+    if (dataUrl.length > 220000) dataUrl = await compressImageToDataUrl(f, 640, 0.6);
     const r = await fetch(CLAN_CONFIG.wikiImageEndpoint, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ password:adminPassToken, filename:f.name, dataUrl }) });
     if (!r.ok) throw new Error("アップロード失敗");
     const j = await r.json();
@@ -4513,6 +4518,30 @@ window.addEventListener("DOMContentLoaded", () => {
   (function clanSiteStoreInit(){
     const KEYS = ["wikiPages", "wikiCategoryOrder", "skillTiers"];
     const ref = k => doc(db, COLLECTION, "clanSite_" + k);
+    // 画像は本文に埋め込まれるため、Wikiは1ドキュメント（約1MB）に収まらなくなる。
+    // 上限を超える分は clanSite_◯◯_p1, _p2… に分割して保存し、読み込み時に結合する。
+    const partRef = (k, n) => doc(db, COLLECTION, "clanSite_" + k + "_p" + n);
+    const CHUNK_BYTES = 800000;      // 1ドキュメントあたりの上限（Firestoreの約1MBに余裕を持たせる）
+    const MAX_TOTAL_BYTES = 12000000; // 1つのキーの合計上限（画像の入れすぎで表示が重くなるのを防ぐ）
+    const enc = new TextEncoder();
+    function splitJson(str) {
+      const parts = []; let pos = 0;
+      while (pos < str.length) {
+        let len = Math.min(str.length - pos, CHUNK_BYTES);
+        for (;;) {
+          let end = pos + len;
+          if (end < str.length && end - 1 > pos) { // サロゲートペアの途中で切らない
+            const c = str.charCodeAt(end - 1);
+            if (c >= 0xD800 && c <= 0xDBFF) end--;
+          }
+          const piece = str.slice(pos, end);
+          const bytes = enc.encode(piece).length;
+          if (bytes <= CHUNK_BYTES) { parts.push(piece); pos = end; break; }
+          len = Math.max(1, Math.floor(len * CHUNK_BYTES / bytes * 0.98));
+        }
+      }
+      return parts;
+    }
     const lastSeen = {};
     window.__clanStoreResolve && window.__clanStoreResolve({
       async get() {
@@ -4520,8 +4549,17 @@ window.addEventListener("DOMContentLoaded", () => {
         await Promise.all(KEYS.map(async k => {
           const snap = await getDoc(ref(k));
           if (!snap.exists()) return;
-          const j = snap.data() && snap.data().json;
+          const data = snap.data() || {};
+          let j = data.json;
           if (typeof j !== "string") return;
+          if (data.parts > 1) { // 分割して保存されている場合は結合する（途中の書き込み中などで揃わなければ読み込まない）
+            const rest = await Promise.all(Array.from({ length: data.parts - 1 }, (_, i) => getDoc(partRef(k, i + 1))));
+            for (const ps of rest) {
+              const d = ps.exists() ? ps.data() : null;
+              if (!d || d.rev !== data.rev || typeof d.json !== "string") return;
+              j += d.json;
+            }
+          }
           try { payload[k] = JSON.parse(j); lastSeen[k] = j; } catch (e) {}
         }));
         return payload;
@@ -4532,8 +4570,15 @@ window.addEventListener("DOMContentLoaded", () => {
           const json = JSON.stringify(payload[k]);
           if (lastSeen[k] === json) continue; // 変わっていないものは書き込まない
           const bytes = new Blob([json]).size;
-          if (bytes > 1000000) throw new Error(`${k}のデータが大きすぎます（約${Math.round(bytes / 1024)}KB。上限は約1000KB）`);
-          await setDoc(ref(k), { json, updatedAt: Date.now() });
+          if (bytes > MAX_TOTAL_BYTES) throw new Error(`${k}のデータが大きすぎます（約${Math.round(bytes / 1024)}KB。上限は約${Math.round(MAX_TOTAL_BYTES / 1024)}KB）。画像を減らしてください`);
+          if (bytes <= CHUNK_BYTES) {
+            await setDoc(ref(k), { json, updatedAt: Date.now() });
+          } else {
+            const rev = Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+            const parts = splitJson(json);
+            for (let n = 1; n < parts.length; n++) await setDoc(partRef(k, n), { json: parts[n], rev });
+            await setDoc(ref(k), { json: parts[0], parts: parts.length, rev, updatedAt: Date.now() }); // 先頭は最後に書く
+          }
           lastSeen[k] = json;
         }
       }
