@@ -3983,9 +3983,33 @@ function insertWikiFmt(kind) {
     curStart = curEnd = start + insert.length;
   }
 
-  ta.value = val.slice(0, start) + insert + val.slice(end);
-  ta.focus();
+  // --- スクロール位置が飛ばないよう、挿入前の位置を覚えておく（テキストエリア内／親の領域／ページ） ---
+  const saved = [];
+  for (let el = ta.parentElement; el; el = el.parentElement) {
+    if (el.scrollHeight > el.clientHeight) saved.push([el, el.scrollTop]);
+  }
+  const taTop = ta.scrollTop, winX = window.scrollX, winY = window.scrollY;
+  const restoreScroll = () => {
+    saved.forEach(([el, t]) => { el.scrollTop = t; });
+    ta.scrollTop = taTop;
+    window.scrollTo(winX, winY);
+  };
+
+  // フォーカス時の自動スクロールを止める
+  try { ta.focus({ preventScroll: true }); } catch { ta.focus(); }
+
+  // execCommand なら「元に戻す(Ctrl+Z)」も効き、スクロールも動きにくい。失敗したら value で代替
+  const expected = val.slice(0, start) + insert + val.slice(end);
+  let done = false;
+  try {
+    ta.setSelectionRange(start, end);
+    done = document.execCommand("insertText", false, insert);
+  } catch {}
+  if (!done || ta.value !== expected) ta.value = expected;
+
   try { ta.setSelectionRange(curStart, curEnd); } catch {}
+  restoreScroll();
+  requestAnimationFrame(restoreScroll);
 }
 
 function toggleWikiEditPreview() {
