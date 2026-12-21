@@ -83,6 +83,10 @@
     .wiki-body p { margin-bottom: .7rem; }
     .wiki-body ul { list-style: disc; padding-left: 1.25rem; margin-bottom: .8rem; }
     .wiki-body li { margin-bottom: .35rem; }
+    /* 入力した半角・全角スペースや行頭のスペースをそのまま表示する（折り返しは従来どおり） */
+    .wiki-body p, .wiki-body li, .wiki-body h3, .wiki-body h4, .wiki-body .memo-note { white-space: pre-wrap; }
+    /* 箇条書き内の {改行} の続き行は、文のはじめに揃えず左端（ul の左端）から始める */
+    .wiki-body li .wiki-hang { display: inline-block; width: 0; margin-left: -1.25rem; }
     .wiki-body .memo-note { background: #FBF6EC; border-left: 3px solid #D69E2E; padding: .65rem .85rem; margin: .8rem 0; font-size: .85rem; color: #4A3E28; }
     .wiki-body img { max-width: 100%; height: auto; border-radius: 6px; border: 1px solid var(--border-line); margin: .75rem 0; }
     .wiki-body .wc-r { color: #C0392B; }
@@ -4227,9 +4231,9 @@ function renderWiki() {
 }
 
 const WIKI_COLOR_CLASS = { "赤":"r", "水色":"c", "青":"b", "黄色":"y", "紫":"p", "緑":"c", "橙":"y" }; // 緑・橙は旧タグ（互換用）
-function _formatWikiInline(text) {
+function _formatWikiInline(text, inList) {
   return esc(text)
-    .replace(/\u0000|[{｛]改行[}｝]/g, "<br>") // 行間をあけない改行（行末の{改行}→\u0000、行中の{改行}はそのまま）
+    .replace(/\u0000|[{｛]改行[}｝]/g, inList ? '<br><span class="wiki-hang"></span>' : "<br>") // 行間をあけない改行（行末の{改行}→\u0000、行中の{改行}はそのまま）
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/[{｛](赤|水色|青|黄色|紫|緑|橙)[:：](.+?)[}｝]/g, (m, c, t) => `<span class="wc-${WIKI_COLOR_CLASS[c]}">${t}</span>`);
 }
@@ -4255,7 +4259,7 @@ function formatWikiMd(raw) {
       const head = cur.replace(SOFT_BR_END, "");
       if (i + 1 < srcLines.length && srcLines[i + 1].trim()) {
         i++;
-        cur = head + "\u0000" + srcLines[i].trim();
+        cur = head + "\u0000" + srcLines[i].replace(/\s+$/, ""); // 行頭のスペースは残す
       } else {
         cur = head;
         break;
@@ -4307,12 +4311,13 @@ function formatWikiMd(raw) {
     if (lim && !t.startsWith("--")) {
       flushMemo();
       if (!inList) { html += "<ul>"; inList = true; }
-      html += `<li>${_formatWikiInline(lim[1].trim())}</li>`;
+      html += `<li>${_formatWikiInline(lim[1].trim(), true)}</li>`;
       return;
     }
 
     flushList(); flushMemo();
-    html += `<p>${_formatWikiInline(t)}</p>`;
+    const lead = line.match(/^[ \t\u3000]*/)[0]; // 行頭に入力したスペース
+    html += `<p>${_formatWikiInline(lead + t)}</p>`;
   });
 
   flushList(); flushMemo();
