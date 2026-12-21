@@ -587,6 +587,7 @@ body.admin-mode .border-emerald-300{border-color:#3F7A55!important}
                 <button type="button" onclick="insertWikiFmt('note')" class="px-2 py-1 rounded bg-[#FBF6EC] border border-[#E6CE9A] text-[11px] font-bold text-[#6A5220] hover:bg-[#F5EBD6]">メモ枠</button>
                 <button type="button" onclick="insertWikiFmt('bold')" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold text-[#231F1E] hover:bg-[#F3EFE8]">太字</button>
                 <button type="button" onclick="insertWikiFmt('hr')" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold text-[#6E6762] hover:bg-[#F3EFE8]">区切り線</button>
+                <button type="button" onclick="insertWikiFmt('br')" title="行末に入れると、次の行と同じ段落になり、行間をあけずに改行します" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold text-[#231F1E] hover:bg-[#F3EFE8]">↵ 行間なし改行</button>
                 <span class="text-[10px] text-[#8C8279] ml-1">文字色</span><button type="button" onclick="insertWikiFmt('color:赤')" title="選んだ文字を赤色にする" style="color:#C0392B" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">赤</button><button type="button" onclick="insertWikiFmt('color:水色')" title="選んだ文字を水色にする" style="color:#0E9FC9" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">水色</button><button type="button" onclick="insertWikiFmt('color:青')" title="選んだ文字を青にする" style="color:#1F5FBF" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">青</button><button type="button" onclick="insertWikiFmt('color:黄色')" title="選んだ文字を黄色にする" style="color:#ffe135" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">黄色</button><button type="button" onclick="insertWikiFmt('color:紫')" title="選んだ文字を紫にする" style="color:#7B3FB8" class="px-2 py-1 rounded bg-white border border-[#D8CFC2] text-[11px] font-bold hover:bg-[#F3EFE8]">紫</button>
               </div>
               <textarea id="editWikiBodyInput" rows="12" placeholder="上のボタンで書式を挿入できます。&#10;例:&#10;## 見出し&#10;- 箇条書き&#10;> 補足メモ" class="w-full text-xs border border-[#D8CFC2] rounded-md p-2.5 leading-relaxed font-mono"></textarea>
@@ -3869,6 +3870,19 @@ function openWikiGuideModal() {
           </div>
         </div>
 
+        <!-- 行間をあけない改行 -->
+        <div class="bg-white rounded-lg border border-[#E5DED4] p-3 space-y-1.5">
+          <div class="text-[11px] font-bold text-[#1E5A8C]">5. 行間をあけない改行（行末に <code>{改行}</code>）</div>
+          <div class="text-[10px] text-[#6E6762] leading-relaxed">ふつうにEnterで改行すると段落が分かれ、少し隙間があきます。長い文章が自然に折り返したときと同じ「詰まった改行」にしたいときは、行末に <code>{改行}</code> を付けます。編集画面の <strong>「↵ 行間なし改行」ボタン</strong>で入ります。</div>
+          <div class="p-2 rounded bg-[#F3F6F9] font-mono text-[11px] text-[#231F1E] leading-relaxed">1行目の文章{改行}<br>2行目の文章（同じ段落）<br><br>Enterだけの行（隙間あり）</div>
+          <div class="text-[10px] text-[#8C8279]">↓ 実際の見た目</div>
+          <div class="p-2.5 rounded border border-[#F0EAE0] bg-white wiki-body">
+            <p style="margin-bottom:.7rem;">1行目の文章<br>2行目の文章（同じ段落）</p>
+            <p style="margin-bottom:0;">Enterだけの行（隙間あり）</p>
+          </div>
+          <div class="text-[10px] text-[#6E6762]">見出し・箇条書き・メモ枠の行でも使えます。行の途中に <code>{改行}</code> を書いても、その場所で改行されます。</div>
+        </div>
+
         <!-- テンプレ挿入／コピー -->
         <div class="bg-white rounded-lg border border-[#E5DED4] p-3 space-y-2">
           <div class="flex items-center justify-between gap-2">
@@ -3980,6 +3994,12 @@ function insertWikiFmt(kind) {
     }
   } else if (kind === "hr") {
     insert = `${needNl}---\n`;
+    curStart = curEnd = start + insert.length;
+  } else if (kind === "br") {
+    // 行間をあけない改行。行末で押したときは、すでにある次の行とつなぐ（新しい行は作らない）。
+    // 文末や行の途中で押したときは、マークのあとで改行して続きを書けるようにする。
+    const tail = val.charAt(end) === "\n" ? "" : "\n";
+    insert = `${sel}{改行}${tail}`;
     curStart = curEnd = start + insert.length;
   }
 
@@ -4209,6 +4229,7 @@ function renderWiki() {
 const WIKI_COLOR_CLASS = { "赤":"r", "水色":"c", "青":"b", "黄色":"y", "紫":"p", "緑":"c", "橙":"y" }; // 緑・橙は旧タグ（互換用）
 function _formatWikiInline(text) {
   return esc(text)
+    .replace(/\u0000|[{｛]改行[}｝]/g, "<br>") // 行間をあけない改行（行末の{改行}→\u0000、行中の{改行}はそのまま）
     .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
     .replace(/[{｛](赤|水色|青|黄色|紫|緑|橙)[:：](.+?)[}｝]/g, (m, c, t) => `<span class="wc-${WIKI_COLOR_CLASS[c]}">${t}</span>`);
 }
@@ -4223,7 +4244,27 @@ function formatWikiMd(raw) {
     }
   };
 
-  String(raw || "").replace(/\r\n/g, "\n").split("\n").forEach(line => {
+  // 行末が {改行} の行は、次の行（空行でなければ）と同じブロックにつなげて、行間をあけずに改行する。
+  // つなげる相手がいない場合（最終行・次が空行）は、{改行} を取り除くだけ。
+  const SOFT_BR_END = /[{｛]改行[}｝]\s*$/;
+  const srcLines = String(raw || "").replace(/\r\n/g, "\n").split("\n");
+  const joinedLines = [];
+  for (let i = 0; i < srcLines.length; i++) {
+    let cur = srcLines[i];
+    while (SOFT_BR_END.test(cur)) {
+      const head = cur.replace(SOFT_BR_END, "");
+      if (i + 1 < srcLines.length && srcLines[i + 1].trim()) {
+        i++;
+        cur = head + "\u0000" + srcLines[i].trim();
+      } else {
+        cur = head;
+        break;
+      }
+    }
+    joinedLines.push(cur);
+  }
+
+  joinedLines.forEach(line => {
     const t = line.trim();
     if (!t) { flushList(); flushMemo(); return; }
 
