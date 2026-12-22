@@ -6752,7 +6752,6 @@ window.addEventListener("DOMContentLoaded", () => {
         </div>
         <div style="margin:8px 0 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <button class="mi-btn mi-btn-sm" data-action="openMerge">🔗 名前を合体</button>
-          ${scope==='internal' ? '<button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="addChipNames">チップ記録だけの名前を非表示に追加</button>' : ''}
           <span class="mi-label" style="margin:0;">並べ替え：</span>
           <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="sortRoster" data-val="name">名前順</button>
           <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="sortRoster" data-val="score">最新スコア順</button>
@@ -7535,18 +7534,6 @@ window.addEventListener("DOMContentLoaded", () => {
       showToast(`${scopeLabel(scope).title}を追加しました`);
       return;
     }
-    if(action==='addChipNames'){
-      const found = window.__tipNames ? window.__tipNames() : null;
-      if(!found){ showToast('チップの記録を読み込み中です。少し待ってからもう一度押してください'); return; }
-      const names = [...new Set(found.map(n=>resolveName('internal', n)))].filter(n=>n && !(settings.members||[]).includes(n));
-      if(!names.length){ showToast('名簿にない名前はありません'); return; }
-      if(!confirm(`次の${names.length}人を非表示メンバーに追加します。\n${names.join('、')}`)) return;
-      names.forEach(n=>expAddToRoster(n, false));
-      await saveSettings();
-      render();
-      showToast(`${names.length}人を非表示メンバーに追加しました`);
-      return;
-    }
     if(action==='openMerge'){ openMergePanel(state.scope); return; }
     if(action==='removeName'){
       const key = scopeRosterKey(scope);
@@ -8198,7 +8185,6 @@ body.admin-mode #tab-tip{--c:#1E2430;--c2:#262D3A;--l:#3A4352;--t:#E8ECF2;--d:#A
     root.innerHTML=(st.msg?`<div class="box">${h(st.msg)}</div>`:"")+`<div class="r">${tabs.map(([k,l])=>btn("view",l,k,st.view===k?"on":"")).join("")}</div>`+(st.view==="manage"?manage():st.hist?history():ranking());
   }
   window.__tipRender=render;
-  window.__tipNames=()=>status!=="ok"?null:uniq([...entries.map(e=>e.name),...Object.values(roles).flatMap(r=>[r.captain,r.vip])]);
   window.addEventListener("chipstore-ready",()=>{ render(); });
 
   async function save(months){
