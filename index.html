@@ -21,7 +21,7 @@
       if (opts && opts.method === "POST") {
         return ok(body.password).then(async g => {
           if (!g) return js({ error: "パスワードが違います" }, 403);
-          try { const s = await getStore(); await s.set(body.payload || {}); return js({ ok: true }); }
+          try { const s = await getStore(); const wikiVer = await s.set(body.payload || {}); return js({ ok: true, wikiVer }); }
           catch(e) { return js({ error: "Firebaseへの保存に失敗: " + msg(e) }, 500); }
         });
       }
@@ -914,6 +914,7 @@ const LEGACY_PAYLOAD_KEYS = ["records", "nameAliases", "bossByDay", "rosterMeta"
 const MAP_MERGE_KEYS = [];
 
 let hasLoadedFromServer = false;
+let wikiBaseVer = null; // 画面に表示中のWikiが、サーバーのどの版か
 let lastSyncedSnapshot = {};
 let lastSyncedMaps = {};
 let isPushingToServer = false;
@@ -1011,7 +1012,8 @@ async function pushStateToServer(immediate, opts) {
   try {
     const localPayload = buildPayload();
     let payloadToSend = localPayload;
-    let changedKeys = PAYLOAD_KEYS;
+    let changedKeys = (opts && opts.keys) || PAYLOAD_KEYS;
+    let remoteWikiVer = null;
 
     if (!forceFull) {
       changedKeys = getChangedPayloadKeys(localPayload);
@@ -1029,6 +1031,11 @@ async function pushStateToServer(immediate, opts) {
       const remotePayload = (getData && getData.payload && typeof getData.payload === "object") ? getData.payload : {};
 
       const merged = { ...remotePayload };
+      if (changedKeys.includes("wikiPages") && (!wikiBaseVer || remotePayload._wikiError)) {
+        throw new Error("Wikiを正しく読み込めていないため保存を中止しました。再読み込みしてください");
+      }
+      remoteWikiVer = remotePayload._wikiVer || null;
+
       changedKeys.forEach(k => {
         merged[k] = localPayload[k];
       });
@@ -1039,6 +1046,9 @@ async function pushStateToServer(immediate, opts) {
       payloadToSend = merged;
     }
 
+    // 送信時点の内容を固定する（保存中の追加編集を「保存済み」と誤認しない）
+    payloadToSend = JSON.parse(JSON.stringify({ ...payloadToSend, _changed: changedKeys, _wikiBase: wikiBaseVer, _force: forceFull }));
+
     const res = await fetch(CLAN_CONFIG.dataEndpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -1048,6 +1058,10 @@ async function pushStateToServer(immediate, opts) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.error || `HTTP ${res.status}`);
     }
+
+    const saved = await res.json().catch(() => ({}));
+    if (saved.wikiVer) wikiBaseVer = saved.wikiVer;
+    else if (remoteWikiVer) wikiBaseVer = remoteWikiVer;
 
     if (!forceFull) {
       _applyMergedRemoteToLocal(payloadToSend, changedKeys);
@@ -1085,8 +1099,13 @@ async function loadStateFromServer() {
     const res = await fetch(CLAN_CONFIG.dataEndpoint, { cache: "no-store", headers: _buildAuthHeaders() });
     const data = await res.json().catch(() => ({}));
     if (res.status === 403) { showAccessLockScreen(data.error); return; }
-    if (!res.ok) return;
     const p = data.payload || {};
+    if (!res.ok || p._wikiError) {
+      wikiBaseVer = null;
+      alert("攻略Wikiを読み込めませんでした。表示が初期状態でも、データを削除したわけではありません。編集せず、時間をおいて再読み込みしてください。\n(" + (p._wikiError || data.error || res.status) + ")");
+      if (!res.ok) return;
+    }
+    wikiBaseVer = p._wikiVer || null;
     if (Array.isArray(p.wikiPages) && p.wikiPages.length) { wikiPages = p.wikiPages; currentWikiPageId = null; }
     if (Array.isArray(p.wikiCategoryOrder)) wikiCategoryOrder = p.wikiCategoryOrder;
     if (p.skillTiers && typeof p.skillTiers === "object") { skillTiers = p.skillTiers; skillTierActiveBoardId = ""; }
@@ -1297,6 +1316,7 @@ function compressImageToDataUrl(file, maxW, quality) {
 
 
 function exportBackupJson() {
+  if (!wikiBaseVer) { alert("攻略Wikiを読み込めていないため、バックアップを作成しませんでした。再読み込みしてからやり直してください。"); return; }
   const blob = new Blob([JSON.stringify({ version:2, exportedAt:new Date().toISOString(), ...buildPayload() }, null, 2)], { type:"application/json" });
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `tamanegi-backup-${getTodayDateStr()}.json`; a.click();
 }
@@ -1312,7 +1332,7 @@ function importBackupJson(e) {
       if (p.skillTiers && typeof p.skillTiers === "object") { skillTiers = p.skillTiers; skillTierActiveBoardId = ""; }
       _saveLocalCache();
       refreshAllViews();
-      const ok = await pushStateToServer(true, { forceFull: true });
+      const ok = await pushStateToServer(true, { forceFull: true, keys: PAYLOAD_KEYS.filter(k => p[k] != null) });
       if (ok) alert("バックアップから復元し、サーバーへの保存も完了しました。");
     } catch (err) { alert("復元エラー: " + err.message); }
     finally { e.target.value = ""; }
@@ -4489,7 +4509,7 @@ window.addEventListener("DOMContentLoaded", () => {
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
   import {
-    getFirestore, initializeFirestore, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, collection, onSnapshot
+    getFirestore, initializeFirestore, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, collection, onSnapshot, runTransaction
   } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -4543,10 +4563,65 @@ window.addEventListener("DOMContentLoaded", () => {
       return parts;
     }
     const lastSeen = {};
+
+    /* --- 攻略Wiki専用：全分割を一括で読み書きし、壊れた状態では保存させない --- */
+    const WIKI_MAX_BYTES = 9000000; // 一括書き込みの上限(約10MB)より小さくする
+    const verOf = d => d.rev || ("t" + d.updatedAt + "_" + String(d.json).length);
+    async function readWiki() {
+      for (let t = 0; t < 4; t++) {
+        const snap = await getDoc(ref("wikiPages"));
+        if (!snap.exists()) break;
+        const data = snap.data();
+        let json = data.json, ok = typeof json === "string";
+        const rest = await Promise.all(Array.from({ length: (data.parts || 1) - 1 }, (_, i) => getDoc(partRef("wikiPages", i + 1))));
+        for (const ps of rest) {
+          const d = ps.exists() ? ps.data() : null;
+          if (!d || d.rev !== data.rev || typeof d.json !== "string") { ok = false; break; }
+          json += d.json;
+        }
+        if (ok) {
+          try { const pages = JSON.parse(json); if (Array.isArray(pages) && pages.length) return { json, pages, ver: verOf(data) }; } catch (e) {}
+        }
+        await new Promise(r => setTimeout(r, 400 * (t + 1))); // 他の端末が保存中の場合に備えて読み直す
+      }
+      throw new Error("攻略Wikiの保存データが揃っていません");
+    }
+    // 先頭と分割を1回の処理で書く。途中で中断されても「全部成功」か「全部失敗」になる
+    function writeAtomic(key, json, check) {
+      const parts = splitJson(json), rev = Date.now() + "_" + Math.random().toString(36).slice(2, 8);
+      return runTransaction(db, async tx => {
+        if (check) await check(tx);
+        for (let n = 1; n < parts.length; n++) tx.set(partRef(key, n), { json: parts[n], rev });
+        tx.set(ref(key), { json: parts[0], parts: parts.length, rev, updatedAt: Date.now() });
+        return rev;
+      });
+    }
+    async function saveWiki(pages, base, force) {
+      if (!Array.isArray(pages) || !pages.length) throw new Error("Wikiが空のため保存を中止しました");
+      const json = JSON.stringify(pages);
+      if (new Blob([json]).size > WIKI_MAX_BYTES) throw new Error("Wikiのデータが大きすぎます（上限約9MB）。画像を減らしてください");
+      let cur = null;
+      try { cur = await readWiki(); } catch (e) { if (!force) throw e; }
+      if (!force) {
+        if (cur.json === json) return cur.ver;
+        if (cur.ver !== base) throw new Error("他の端末やタブでWikiが更新されています。編集中の文章をコピーしてから再読み込みしてください");
+        if (pages.length < cur.pages.length - 1) throw new Error("ページが一度に2つ以上減るため保存を中止しました。再読み込みしてください");
+      }
+      return writeAtomic("wikiPages", json, async tx => {
+        if (!cur) return;
+        const head = await tx.get(ref("wikiPages"));
+        if (!head.exists() || verOf(head.data()) !== cur.ver) throw new Error("保存中に他の端末が更新しました。再読み込みしてください");
+      });
+    }
     window.__clanStoreResolve && window.__clanStoreResolve({
       async get() {
         const payload = {};
         await Promise.all(KEYS.map(async k => {
+          if (k === "wikiPages") {
+            try { const w = await readWiki(); payload[k] = w.pages; payload._wikiVer = w.ver; }
+            catch (e) { payload._wikiError = e.message || String(e); }
+            return;
+          }
           const snap = await getDoc(ref(k));
           if (!snap.exists()) return;
           const data = snap.data() || {};
@@ -4565,8 +4640,12 @@ window.addEventListener("DOMContentLoaded", () => {
         return payload;
       },
       async set(payload) {
+        // 古い画面のコードから変更キーの指定なしで呼ばれた場合は保存しない
+        if (!Array.isArray(payload._changed)) throw new Error("画面を再読み込みしてください");
+        let wikiVer;
         for (const k of KEYS) {
-          if (payload[k] === undefined) continue;
+          if (payload[k] === undefined || !payload._changed.includes(k)) continue;
+          if (k === "wikiPages") { wikiVer = await saveWiki(payload[k], payload._wikiBase, payload._force === true); continue; }
           const json = JSON.stringify(payload[k]);
           if (lastSeen[k] === json) continue; // 変わっていないものは書き込まない
           const bytes = new Blob([json]).size;
@@ -4581,6 +4660,7 @@ window.addEventListener("DOMContentLoaded", () => {
           }
           lastSeen[k] = json;
         }
+        return wikiVer;
       }
     });
   })();
