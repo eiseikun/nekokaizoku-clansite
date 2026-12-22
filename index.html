@@ -376,6 +376,9 @@
 #mi-roster-admin .mi-tab.active{background:#1E5A8C;color:#fff;box-shadow:none;}
 #mi-roster-admin .mi-select{width:100%;}
 
+/* Wikiページ一覧：選択中のページがあるカテゴリ名を囲んで目立たせる */
+.wiki-cat-current{color:#fff!important;background:#1E5A8C;border:1px solid #9CCBF0;border-radius:6px;padding:2px 8px;box-shadow:0 0 0 1px #1E5A8C;}
+
 /* ---- 管理者モード＝ダークモード（全体） ---- */
 body.admin-mode{color-scheme:dark;--bg-paper:#12161D;--bg-surface:#1E2430;--bg-subtle:#262D3A;--ink-main:#E8ECF2;--ink-sub:#A3ADBB;--border-line:#3A4352;--accent-tint:#1F3347;background:#12161D;color:#E8ECF2;}
 body.admin-mode #appWrap{background:#12161D!important;border-color:#3A4352!important;}
@@ -4289,7 +4292,7 @@ function renderWiki() {
       <div class="px-2 py-1.5 flex items-center justify-between gap-1 ${isCollapsed ? '' : 'border-b border-[#E5DED4]/80'}">
         <button type="button" onclick="toggleWikiCategoryCollapse('${encC}')" class="flex-1 min-w-0 flex items-center gap-1.5 text-left py-0.5">
           <span class="text-[10px] text-[#8C8279] w-3 text-center shrink-0">${isCollapsed ? '▶' : '▼'}</span>
-          <span class="text-[11px] font-bold ${hasActive ? 'text-[#1E5A8C]' : 'text-[#231F1E]'} truncate">${esc(cat)}</span>
+          <span class="text-[11px] font-bold ${hasActive ? 'wiki-cat-current' : 'text-[#231F1E]'} truncate">${esc(cat)}</span>
           <span class="text-[9px] font-bold px-1.5 py-0.5 rounded bg-white border border-[#E5DED4] text-[#6E6762] num shrink-0">${pagesInCat.length}</span>
         </button>
         ${window.__can("wiki") ? `<div class="flex items-center gap-1 shrink-0">
