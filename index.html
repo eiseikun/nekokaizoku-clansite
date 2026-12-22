@@ -4611,14 +4611,7 @@ window.addEventListener("DOMContentLoaded", () => {
         onData(months, settings, snap.metadata.fromCache);
       }, onError); },
       saveMonth(k, list, roles){ const r = doc(db, COLLECTION, 'chips_' + k); return (list.length || Object.keys(roles).length) ? setDoc(r, { list, roles }) : deleteDoc(r); },
-      saveSettings(v){ return setDoc(doc(db, COLLECTION, 'chips_settings'), { nameLinks:v.nameLinks||[], members:v.members||[], hidden:v.hidden||[] }); },
-      async readOld(){ // 元のサイトは読み取りのみ
-        const old = initializeApp({ apiKey:"AIzaSyCzbAnlP-XRNZe210GEYvEVFskayxjX9UI", authDomain:"clan-ranking-661e3.firebaseapp.com", projectId:"clan-ranking-661e3" }, 'chipOld' + Date.now());
-        const snap = await getDocs(collection(getFirestore(old), 'at2PresetSync'));
-        const months = {}; let settings = null;
-        snap.forEach(d => { if (d.id.startsWith('chips-m-')) months[d.id.slice(8)] = d.data(); else if (d.id === 'chips-settings') settings = d.data(); });
-        return { months, settings };
-      }
+      saveSettings(v){ return setDoc(doc(db, COLLECTION, 'chips_settings'), { nameLinks:v.nameLinks||[], members:v.members||[], hidden:v.hidden||[] }); }
     };
     window.dispatchEvent(new Event('chipstore-ready'));
   }
@@ -6759,6 +6752,7 @@ window.addEventListener("DOMContentLoaded", () => {
         </div>
         <div style="margin:8px 0 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
           <button class="mi-btn mi-btn-sm" data-action="openMerge">🔗 名前を合体</button>
+          ${scope==='internal' ? '<button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="addChipNames">チップ記録だけの名前を非表示に追加</button>' : ''}
           <span class="mi-label" style="margin:0;">並べ替え：</span>
           <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="sortRoster" data-val="name">名前順</button>
           <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="sortRoster" data-val="score">最新スコア順</button>
@@ -7541,6 +7535,18 @@ window.addEventListener("DOMContentLoaded", () => {
       showToast(`${scopeLabel(scope).title}を追加しました`);
       return;
     }
+    if(action==='addChipNames'){
+      const found = window.__tipNames ? window.__tipNames() : null;
+      if(!found){ showToast('チップの記録を読み込み中です。少し待ってからもう一度押してください'); return; }
+      const names = [...new Set(found.map(n=>resolveName('internal', n)))].filter(n=>n && !(settings.members||[]).includes(n));
+      if(!names.length){ showToast('名簿にない名前はありません'); return; }
+      if(!confirm(`次の${names.length}人を非表示メンバーに追加します。\n${names.join('、')}`)) return;
+      names.forEach(n=>expAddToRoster(n, false));
+      await saveSettings();
+      render();
+      showToast(`${names.length}人を非表示メンバーに追加しました`);
+      return;
+    }
     if(action==='openMerge'){ openMergePanel(state.scope); return; }
     if(action==='removeName'){
       const key = scopeRosterKey(scope);
@@ -8175,8 +8181,7 @@ body.admin-mode #tab-tip{--c:#1E2430;--c2:#262D3A;--l:#3A4352;--t:#E8ECF2;--d:#A
       <div class="r">⚓<select data-f="captain">${opts(uniq([d.captain,...shown]),d.captain,"船長：未設定")}</select>⭐<select data-f="vip">${opts(uniq([d.vip,...shown]),d.vip,"VIP：未設定")}</select>${btn("roles","船長・VIPだけ保存")}</div>${reg}</div>
     <div class="box"><h3>${md(date)} の登録済みデータ</h3><div class="r"><select data-f="filter">${opts(all,st.filter,"全員")}</select></div>
       ${rows.map(e=>`<div class="line"><span class="nm">${h(e.name)}</span><b>${e.count}枚</b>${btn("delOne","削除",e.id,"del")}</div>`).join("")||'<div class="dim">記録はありません。</div>'}
-      <div class="r" style="margin-top:8px">${btn("delDay","この日を全て削除","","del")}${st.filter?btn("delName","この人の全期間の記録を削除",st.filter,"del"):""}</div></div>
-    <div class="box"><h3>元のサイトの記録を取り込む</h3><div class="dim">元のサイトは読み取るだけで変更しません。取り込む月の記録は、元のサイトの内容で上書きされます。</div><div class="r" style="margin-top:8px">${btn("migrate","取り込む")}</div></div>`;
+      <div class="r" style="margin-top:8px">${btn("delDay","この日を全て削除","","del")}${st.filter?btn("delName","この人の全期間の記録を削除",st.filter,"del"):""}</div></div>`;
   }
   function render(){
     const root=el(); if(!root) return;
@@ -8193,7 +8198,8 @@ body.admin-mode #tab-tip{--c:#1E2430;--c2:#262D3A;--l:#3A4352;--t:#E8ECF2;--d:#A
     root.innerHTML=(st.msg?`<div class="box">${h(st.msg)}</div>`:"")+`<div class="r">${tabs.map(([k,l])=>btn("view",l,k,st.view===k?"on":"")).join("")}</div>`+(st.view==="manage"?manage():st.hist?history():ranking());
   }
   window.__tipRender=render;
-  window.addEventListener("chipstore-ready",()=>{ if(!el().classList.contains("hidden")) render(); });
+  window.__tipNames=()=>status!=="ok"?null:uniq([...entries.map(e=>e.name),...Object.values(roles).flatMap(r=>[r.captain,r.vip])]);
+  window.addEventListener("chipstore-ready",()=>{ render(); });
 
   async function save(months){
     render();
@@ -8240,10 +8246,6 @@ body.admin-mode #tab-tip{--c:#1E2430;--c2:#262D3A;--l:#3A4352;--t:#E8ECF2;--d:#A
       else if(a==="delOne"){ const e=entries.find(e=>e.id===v&&e.date===date); if(!e||!confirm(e.name+" の記録を削除しますか？")) return; entries=entries.filter(x=>x!==e); st.draft=null; return save([m]); }
       else if(a==="delDay"){ if(!confirm(md(date)+" の記録（船長・VIPを含む）を全て削除しますか？")) return; entries=entries.filter(e=>e.date!==date); delete roles[date]; st.draft=null; return save([m]); }
       else if(a==="delName"){ if(!confirm(v+" の全期間の記録を削除しますか？")) return; const ms=entries.filter(e=>e.name===v).map(e=>e.date.slice(0,7)); entries=entries.filter(e=>e.name!==v); st.draft=null; return save(ms); }
-      else if(a==="migrate"){ if(!confirm("元のサイトの記録を取り込みますか？")) return;
-        return window.__chipStore.readOld().then(o=>{ const ks=Object.keys(o.months); if(!ks.length) return alert("元のサイトに記録が見つかりませんでした。");
-          ks.forEach(k=>{ entries=entries.filter(e=>!e.date.startsWith(k)).concat(o.months[k].list||[]); Object.keys(roles).forEach(d=>{if(d.startsWith(k))delete roles[d];}); Object.assign(roles,o.months[k].roles||{}); });
-          if(o.settings) set={...set,...o.settings}; st.draft=null; return save(ks); }).catch(e=>alert("取り込みに失敗しました："+e.message)); }
     }
     render();
   }
