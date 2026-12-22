@@ -626,7 +626,7 @@ body.admin-mode .border-emerald-300{border-color:#3F7A55!important}
           <div class="p-3 rounded-md bg-[#F8F5F0] border border-[#E5DED4] text-[11px] text-[#6E6762] leading-relaxed space-y-2">
             <div class="font-bold text-[#231F1E]">使い方</div>
             <div><b>● なぜ必要？</b><br>WikiとスキルTier表は、この端末のブラウザの中に保存されています。ブラウザの履歴・サイトデータを消したり、端末を買い替えたりすると消えてしまうため、ときどきバックアップを取っておくと安心です。</div>
-            <div><b>● 保存するとき</b><br>「バックアップを保存」を押すと、<span class="num">tamanegi-backup-日付.json</span> というファイルがダウンロードされます。Wikiを大きく編集する前や、ブラウザのデータを消す前に保存してください。</div>
+            <div><b>● 保存するとき</b><br>「バックアップを保存」を押すと、<span class="num">nekokaizoku-backup-日付.json</span> というファイルがダウンロードされます。Wikiを大きく編集する前や、ブラウザのデータを消す前に保存してください。</div>
             <div><b>● 復元するとき</b><br>「ファイルから復元」を押して、保存しておいた <span class="num">.json</span> ファイルを選びます。確認画面で「OK」を押すと、<b>今のWiki・Tier表がファイルの内容で上書き</b>されます（元には戻せません）。</div>
             <div><b>● 別の端末・ブラウザへ引っ越すとき</b><br>古い方で「バックアップを保存」→ 新しい方で管理者ログインして「ファイルから復元」。</div>
             <div><b>● 対象外のデータ</b><br>魔物襲来のスコア・名簿・個人ページ・遠征ページはクラウド（Firestore）に保存されているため、このバックアップには含まれません（端末を変えても同じ内容が見られます）。</div>
@@ -687,7 +687,7 @@ body.admin-mode .border-emerald-300{border-color:#3F7A55!important}
     <form class="bg-white rounded-lg max-w-sm w-full p-5 space-y-4 border border-[#E5DED4]" onsubmit="event.preventDefault(); verifyAdminPassword();">
       <div class="flex items-center justify-between"><h3 class="font-bold text-sm" id="authTitle">管理者認証</h3><button type="button" onclick="closeAuthModal()" class="text-[#6E6762] font-bold">✕</button></div>
       <p class="text-xs text-[#6E6762]" id="authDescText">管理者パスワードを入力してください。</p>
-      <input type="text" name="admin_username" autocomplete="username" value="tamanegi-admin" class="hidden" tabindex="-1" aria-hidden="true" readonly>
+      <input type="text" name="admin_username" autocomplete="username" value="nekokaizoku-admin" class="hidden" tabindex="-1" aria-hidden="true" readonly>
       <input type="password" id="adminPasswordInput" name="admin_password" autocomplete="current-password" placeholder="パスワード" class="w-full text-sm border border-[#D8CFC2] rounded-md px-3 py-2 outline-none">
       <div id="authErrorMsg" class="hidden text-xs font-bold text-red-600">パスワードが一致しません。</div>
       <div class="flex gap-2">
@@ -1318,7 +1318,7 @@ function compressImageToDataUrl(file, maxW, quality) {
 function exportBackupJson() {
   if (!wikiBaseVer) { alert("攻略Wikiを読み込めていないため、バックアップを作成しませんでした。再読み込みしてからやり直してください。"); return; }
   const blob = new Blob([JSON.stringify({ version:2, exportedAt:new Date().toISOString(), ...buildPayload() }, null, 2)], { type:"application/json" });
-  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `tamanegi-backup-${getTodayDateStr()}.json`; a.click();
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `nekokaizoku-backup-${getTodayDateStr()}.json`; a.click();
 }
 function importBackupJson(e) {
   const f = e.target.files?.[0]; if (!f) return;
