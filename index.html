@@ -512,12 +512,7 @@ body.admin-mode .border-emerald-300{border-color:#3F7A55!important}
               </section>
 
       <!-- タブ2：チップ寄贈 -->
-      <section id="tab-tip" class="hidden space-y-4">
-        <div class="bg-white rounded-lg border border-[#E5DED4] p-3.5">
-          <h2 class="font-bold text-sm">チップ寄贈</h2>
-          <p class="text-[11px] text-[#6E6762] mt-1">準備中です。</p>
-        </div>
-      </section>
+      <section id="tab-tip" class="hidden"></section>
 
       <!-- タブ3：名簿（閲覧：自クラン名・メンバー一覧／管理者：メンバー管理・クラン管理） -->
       <section id="tab-roster" class="hidden space-y-4">
@@ -787,11 +782,11 @@ let isPersonalAuthenticated = sessionStorage.getItem("nekopirate_personal_auth")
 if (!isPersonalAuthenticated) sessionStorage.removeItem("nekopirate_personal_auth");
 window.__siteIsPersonal = () => isPersonalAuthenticated;
 /* --- 権限設定：個人パスワード ＞ 管理者 ＞ 閲覧者 --- */
-const PERM_LABELS = { wiki:"攻略Wiki", tier:"スキルTier表（公式）", roster:"メンバー管理", expedition:"遠征", mamono:"魔物襲来の管理者画面" };
+const PERM_LABELS = { wiki:"攻略Wiki", tier:"スキルTier表（公式）", roster:"メンバー管理", expedition:"遠征", mamono:"魔物襲来の管理者画面", tip:"チップ寄贈" };
 let sitePerms = null; // 読み込むまで管理者は編集不可
 window.__can = k => isPersonalAuthenticated || !!(isAdminAuthenticated && sitePerms && sitePerms[k]);
 window.__applyAccess = async function (a) {
-  sitePerms = { wiki:true, tier:true, roster:true, expedition:true, mamono:false, ...(a.perms || {}) };
+  sitePerms = { wiki:true, tier:true, roster:true, expedition:true, mamono:false, tip:true, ...(a.perms || {}) };
   if (isAdminAuthenticated && !isPersonalAuthenticated) { // パスワード変更後は古いログインを解除
     const h = await sha256Hex(adminPassToken || sessionStorage.getItem("nekopirate_admin_token"));
     if (h !== PERSONAL_HASH && h !== (a.adminHash || window.__DEFAULT_ADMIN_HASH)) return logoutAdmin();
@@ -1214,6 +1209,7 @@ function switchTab(tab, fromNav) {
   syncPersonalBtn();
   if (window.__miSyncScrollLock) window.__miSyncScrollLock();
   if (tab === "roster") renderRosterView();
+  if (tab === "tip" && window.__tipRender) window.__tipRender();
   if (tab === "expedition") renderExpeditionMain();
   if (tab === "wiki") {
     renderWiki();
@@ -1261,7 +1257,7 @@ const LOCK_ICON_OPEN = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" str
 /* 個人ページ（鍵）ボタンは魔物襲来タブでのみ表示 */
 // 黄色いバーは、表示中のページを編集できるときだけ出す
 function syncAdminBanner() {
-  const tab = ["ranking","roster","expedition","wiki"].find(t => !document.getElementById("tab-" + t).classList.contains("hidden"));
+  const tab = ["ranking","tip","roster","expedition","wiki"].find(t => !document.getElementById("tab-" + t).classList.contains("hidden"));
   const key = tab === "ranking" ? "mamono" : tab === "wiki" ? wikiSubTab : tab; // wikiSubTab は "wiki" か "tier"
   document.getElementById("adminModeBanner").classList.toggle("hidden", !(key && window.__can(key)));
 }
@@ -1296,6 +1292,7 @@ function updateAdminUI() {
   syncAdminBanner();
   renderRosterView();
   if (window.miApi) window.miApi.syncAdmin();
+  if (window.__tipRender && !document.getElementById("tab-tip").classList.contains("hidden")) window.__tipRender();
 }
 
 /* --- 共通リフレッシュ --- */
@@ -1307,6 +1304,7 @@ window.__siteApplyMiRoster = function (info) {
     homeClan: (info && info.homeClan) || ""
   };
   renderRosterView();
+  window.__miFormers = (info && info.formers) || {};
 };
 // 遠征ページ（iframe）が、名簿（メンバー管理・クラン内）の名前一覧を取得するための窓口
 window.__siteGetMiRoster = function () {
@@ -4578,7 +4576,7 @@ window.addEventListener("DOMContentLoaded", () => {
 <script type="module">
   import { initializeApp } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-app.js";
   import {
-    getFirestore, initializeFirestore, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, collection, onSnapshot, runTransaction
+    getFirestore, initializeFirestore, doc, setDoc, updateDoc, deleteDoc, getDoc, getDocs, collection, onSnapshot, runTransaction, query, orderBy, documentId, startAt, endAt
   } from "https://www.gstatic.com/firebasejs/12.15.0/firebase-firestore.js";
 
   const firebaseConfig = {
@@ -4602,6 +4600,28 @@ window.addEventListener("DOMContentLoaded", () => {
   const clanMonthsCol   = collection(db, COLLECTION, 'clanEntries', 'months');
   const settingsRef      = doc(db, COLLECTION, 'settings');
   const personalRef      = doc(db, COLLECTION, 'personal');
+
+  /* --- チップ寄贈の保存先（clanRanking/chips_YYYY-MM と chips_settings） --- */
+  {
+    const chipQuery = () => query(collection(db, COLLECTION), orderBy(documentId()), startAt('chips_'), endAt('chips_\uf8ff'));
+    window.__chipStore = {
+      watch(onData, onError){ return onSnapshot(chipQuery(), { includeMetadataChanges:true }, snap => {
+        const months = {}; let settings = null;
+        snap.forEach(d => { if (d.id === 'chips_settings') settings = d.data(); else months[d.id.slice(6)] = d.data(); });
+        onData(months, settings, snap.metadata.fromCache);
+      }, onError); },
+      saveMonth(k, list, roles){ const r = doc(db, COLLECTION, 'chips_' + k); return (list.length || Object.keys(roles).length) ? setDoc(r, { list, roles }) : deleteDoc(r); },
+      saveSettings(v){ return setDoc(doc(db, COLLECTION, 'chips_settings'), { nameLinks:v.nameLinks||[], members:v.members||[], hidden:v.hidden||[] }); },
+      async readOld(){ // 元のサイトは読み取りのみ
+        const old = initializeApp({ apiKey:"AIzaSyCzbAnlP-XRNZe210GEYvEVFskayxjX9UI", authDomain:"clan-ranking-661e3.firebaseapp.com", projectId:"clan-ranking-661e3" }, 'chipOld' + Date.now());
+        const snap = await getDocs(collection(getFirestore(old), 'at2PresetSync'));
+        const months = {}; let settings = null;
+        snap.forEach(d => { if (d.id.startsWith('chips-m-')) months[d.id.slice(8)] = d.data(); else if (d.id === 'chips-settings') settings = d.data(); });
+        return { months, settings };
+      }
+    };
+    window.dispatchEvent(new Event('chipstore-ready'));
+  }
 
   /* --- 公式Tier表・Wikiの保存先：キーごとに別ドキュメント（clanSite_◯◯）に保存。1ドキュメント約1MBまで --- */
   (function clanSiteStoreInit(){
@@ -5838,6 +5858,68 @@ window.addEventListener("DOMContentLoaded", () => {
       await updateDoc(w.ref, { matches });
     }
   }
+  // ---------- 名前を合体（別人として登録された同一人物をまとめる） ----------
+  function openMergePanel(scope){
+    const roster = (settings[scopeRosterKey(scope)] || []).slice();
+    const all = [...new Set([...roster, ...scopeAllKnown(scope)])].sort((a,b)=>a.localeCompare(b,'ja'));
+    const opt = list => '<option value="">選んでください</option>' + list.map(n=>`<option value="${esc(n)}">${esc(n)}</option>`).join('');
+    const css = 'style="width:100%;font-size:16px;padding:8px;margin:4px 0 12px;border:1px solid #888;border-radius:6px;background:#fff;color:#222"';
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+    box.innerHTML = `<div style="width:100%;max-width:360px;background:#fff;color:#222;border-radius:12px;padding:18px;font-size:14px"><b>名前を合体</b>
+      <p style="margin:8px 0 12px">消える名前の記録を、残す名前にまとめます。元に戻せません。</p>
+      消える名前<select ${css} data-m="from">${opt(all)}</select>残す名前<select ${css} data-m="to">${opt(roster)}</select>
+      <button data-m="run" style="width:100%;padding:10px;border-radius:6px;background:#1E5A8C;color:#fff;font-weight:700">合体する</button>
+      <button data-m="close" style="width:100%;padding:10px;margin-top:8px">閉じる</button></div>`;
+    document.body.appendChild(box);
+    const q = k => box.querySelector(`[data-m="${k}"]`);
+    q('close').onclick = () => box.remove();
+    q('run').onclick = async () => {
+      const from = q('from').value, to = q('to').value;
+      if(!from || !to || from===to){ alert('違う名前を2つ選んでください。'); return; }
+      const dates = new Set(getEntries(scope).filter(e=>e.name===to).map(e=>e.date));
+      const both = getEntries(scope).filter(e=>e.name===from && dates.has(e.date)).length;
+      if(!confirm(`「${from}」を「${to}」に合体します。${both ? `\n同じ日に両方の記録が${both}日あります。その日はスコアが高い方を残します。` : ''}\nよろしいですか？`)) return;
+      q('run').disabled = true; q('run').textContent = '合体中…';
+      try{ await mergeNames(scope, from, to); box.remove(); render(); showToast(`「${from}」を「${to}」に合体しました`); }
+      catch(e){ console.error(e); alert('合体の途中で失敗しました。もう一度実行してください：' + e.message); q('run').disabled = false; q('run').textContent = '合体する'; }
+    };
+  }
+  async function mergeNames(scope, from, to){
+    const byKey = new Map();
+    getEntries(scope).forEach(x=>{
+      const e = x.name===from ? {...x, name:to} : x, k = e.date+'|'+e.name, old = byKey.get(k);
+      if(!old){ byKey.set(k, e); return; }
+      const [hi, lo] = (Number(e.scoreNum)||0) > (Number(old.scoreNum)||0) ? [e, old] : [old, e];
+      byKey.set(k, {...hi, rank: hi.rank!=null ? hi.rank : lo.rank});
+    });
+    setEntries(scope, [...byKey.values()]);
+    await persistEntries(scope);
+    if(scope==='internal') await expMergeMember(from, to);
+    const key = scopeRosterKey(scope);
+    settings[key] = (settings[key]||[]).filter(n=>n!==from);
+    if(settings.visibility && settings.visibility[scope]) settings.visibility[scope] = settings.visibility[scope].filter(n=>n!==from);
+    if(!settings.nameHistory) settings.nameHistory = {internal:{}, cross:{}};
+    const hist = settings.nameHistory[scope] || (settings.nameHistory[scope] = {});
+    const formers = [...new Set([...(hist[to]||[]), ...(hist[from]||[]), from])].filter(n=>n!==to);
+    const alias = [...new Set([...getAliasOnlyNames(scope, to), ...getAliasOnlyNames(scope, from)])].filter(n=>n!==to);
+    Object.keys(hist).forEach(c=>{ hist[c] = (hist[c]||[]).filter(n=>n!==to && n!==from); });
+    delete hist[from]; hist[to] = formers;
+    setAliasOnlyNames(scope, from, []); setAliasOnlyNames(scope, to, alias);
+    if(scope==='cross' && settings.homeClan===from) settings.homeClan = to;
+    if(scope==='internal' && settings.ownerMemberName===from) settings.ownerMemberName = to;
+    await saveSettings();
+  }
+  async function expMergeMember(from, to){
+    const d = await expDataOfMember(from), t = await expDataOfMember(to);
+    for(const pd of d.playerDocs){ if(t.playerDocs.length) await deleteDoc(pd.ref); else await updateDoc(pd.ref, { name:to }); }
+    for(const w of d.weekHits){
+      const matches = await expMapMemberPlayers(w.matches, arr=> arr.some(p=>p && p.name===to)
+        ? arr.filter(p=>!(p && p.name===from))
+        : arr.map(p=> (p && p.name===from) ? { ...p, name:to } : p));
+      await updateDoc(w.ref, { matches });
+    }
+  }
   // ---------- 遠征ページと名簿の同期 ----------
   // ルール：遠征の「クラン外」＝名簿（メンバー管理・クラン内）で「非表示」のメンバー。
   //         クラン内⇄クラン外の移動は名簿の「表示」チェックからだけ行い、遠征ページ側ではできない。
@@ -5901,7 +5983,7 @@ window.addEventListener("DOMContentLoaded", () => {
       return plan.toLane;
     }catch(e){
       console.error(e);
-      showToast('遠征ページ側のクラン外の更新に失敗しました。名簿の「遠征と名簿を同期」を押してください');
+      showToast('遠征ページ側のクラン外の更新に失敗しました。表示のチェックを切り替え直してください');
       return [];
     }
   }
@@ -5953,7 +6035,7 @@ window.addEventListener("DOMContentLoaded", () => {
     }
     if(window.__startWikiLoad) window.__startWikiLoad();
     if(state.adminLoggedIn && !expAutoSyncDone){ expAutoSyncDone = true; autoAddMissingFromExp(); }
-    const rosterSig = JSON.stringify([settings.members||[], settings.homeClan||'', (settings.visibility && settings.visibility.internal) || null]);
+    const rosterSig = JSON.stringify([settings.members||[], settings.homeClan||'', (settings.visibility && settings.visibility.internal) || null, (settings.nameHistory && settings.nameHistory.internal) || null]);
     if(rosterSig !== lastRosterSig){
       lastRosterSig = rosterSig;
       if(window.__siteApplyMiRoster){
@@ -5962,8 +6044,10 @@ window.addEventListener("DOMContentLoaded", () => {
           members: allMembers,
           visibleMembers: allMembers.filter(n=>isNameVisible('internal', n)),
           hiddenMembers: allMembers.filter(n=>!isNameVisible('internal', n)),
-          homeClan: settings.homeClan||''
+          homeClan: settings.homeClan||'',
+          formers: (settings.nameHistory && settings.nameHistory.internal) || {}
         });
+        if(window.__tipRender && !document.getElementById('tab-tip').classList.contains('hidden')) window.__tipRender();
       }
     }
     captureManualDraft();
@@ -6664,10 +6748,7 @@ window.addEventListener("DOMContentLoaded", () => {
             <button class="mi-btn" data-action="addName">追加</button>
           </div>
           ${scope==='internal' ? `
-          <div style="margin-top:8px;">
-            <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="syncRosterFromExp">遠征と名簿を同期</button>
-            <div class="mi-note" style="margin-top:6px;">遠征ページにいて名簿にいない人を名簿に追加します（管理者で開いたときも自動で行います）。<br><b>遠征の「クラン外」は、ここで「表示」のチェックを外したメンバーです。</b>クラン内⇄クラン外の移動は、この名簿の「表示」チェックからだけ行えます（遠征ページ側ではできません）。</div>
-          </div>` : ''}
+          <div class="mi-note" style="margin-top:8px;"><b>遠征の「クラン外」は、ここで「表示」のチェックを外したメンバーです。</b>クラン内⇄クラン外の移動は、この名簿の「表示」チェックから行います。</div>` : ''}
         </div>
         ${roster.length ? `
         ${renderVisibilityScopeNote(scope)}
@@ -6677,6 +6758,7 @@ window.addEventListener("DOMContentLoaded", () => {
           <b>削除</b>すると、その${lbl.title}の保存データがすべて消えます（削除前に、どのデータが消えるか確認画面で表示します）。
         </div>
         <div style="margin:8px 0 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <button class="mi-btn mi-btn-sm" data-action="openMerge">🔗 名前を合体</button>
           <span class="mi-label" style="margin:0;">並べ替え：</span>
           <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="sortRoster" data-val="name">名前順</button>
           <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="sortRoster" data-val="score">最新スコア順</button>
@@ -7459,31 +7541,7 @@ window.addEventListener("DOMContentLoaded", () => {
       showToast(`${scopeLabel(scope).title}を追加しました`);
       return;
     }
-    if(action==='syncRosterFromExp'){
-      if(scope!=='internal') return;
-      let plan;
-      try{ plan = await computeExpSync(null); }
-      catch(e){ console.error(e); showToast('遠征のデータを読み込めませんでした'); return; }
-      const laneText = {'-1':'クラン外', 0:'控え', 1:'レーン1', 2:'レーン2', 3:'レーン3'};
-      if(!plan.toAdd.length && !plan.toLane.length){
-        showToast(plan.skipped.length ? `追加できる人がいません（旧名として紐づき済み：${plan.skipped.join('、')}）` : '遠征と名簿はすでに同期しています');
-        return;
-      }
-      let msg = '';
-      if(plan.toAdd.length) msg += `■ 名簿に追加（${plan.toAdd.length}人）\n` + plan.toAdd.map(r=>`・${r.name}（遠征：${laneText[r.lane]}）${r.lane===-1 ? '→ 非表示で追加' : ''}`).join('\n') + '\n\n';
-      if(plan.toLane.length) msg += `■ 名簿の「表示」に合わせて遠征の位置を変更（${plan.toLane.length}人）\n` + plan.toLane.map(r=>`・${r.name}：${laneText[r.from]} → ${laneText[r.to]}`).join('\n') + '\n\n';
-      if(plan.skipped.length) msg += `※旧名として紐づいているため追加しない人：${plan.skipped.join('、')}\n\n`;
-      msg += 'よろしいですか？';
-      if(!confirm(msg)) return;
-      plan.toAdd.forEach(r=> expAddToRoster(r.name, r.lane!==-1));
-      if(plan.toAdd.length) await saveSettings();
-      if(plan.toLane.length){
-        try{ await expSetLanes(plan.toLane); }
-        catch(e){ console.error(e); showToast('遠征ページの位置の更新に失敗しました'); return; }
-      }
-      showToast(`同期しました（名簿に追加${plan.toAdd.length}人／遠征の位置変更${plan.toLane.length}人）`);
-      return;
-    }
+    if(action==='openMerge'){ openMergePanel(state.scope); return; }
     if(action==='removeName'){
       const key = scopeRosterKey(scope);
       const lbl = scopeLabel(scope);
@@ -8030,6 +8088,175 @@ window.addEventListener("DOMContentLoaded", () => {
     syncAdmin(){ if(state.tab==='admin' && !window.__can('mamono')) state.tab='ranking'; render(); }
   };
   init();
+})();
+</script>
+<style>
+#tab-tip{--c:#fff;--c2:#F8F5F0;--l:#E5DED4;--t:#231F1E;--d:#6E6762;--a:#1E5A8C;color:var(--t);font-size:13px}
+body.admin-mode #tab-tip{--c:#1E2430;--c2:#262D3A;--l:#3A4352;--t:#E8ECF2;--d:#A3ACBA;--a:#3D86C4}
+#tab-tip .box{background:var(--c);border:1px solid var(--l);border-radius:8px;padding:14px;margin-bottom:12px}
+#tab-tip h3{font-weight:700;margin-bottom:8px}
+#tab-tip .r{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+#tab-tip button{border:1px solid var(--l);background:var(--c);border-radius:6px;padding:6px 10px;font-size:12px;color:var(--t)}
+#tab-tip button.on{background:var(--a);border-color:var(--a);color:#fff;font-weight:700}
+#tab-tip button.del{color:#D0454A}
+#tab-tip input:not([type=checkbox]),#tab-tip select,#tab-tip textarea{border:1px solid var(--l);border-radius:6px;padding:6px 8px;font-size:16px;background:var(--c2);color:var(--t);max-width:100%}
+#tab-tip textarea{width:100%}
+#tab-tip .line{display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid var(--l);flex-wrap:wrap}
+#tab-tip .nm{flex:1;min-width:0;overflow-wrap:anywhere}
+#tab-tip .dim{color:var(--d);font-size:11px}
+#tab-tip .big{font-size:26px;font-weight:700;color:var(--a)}
+#tab-tip .bar{height:5px;border-radius:3px;background:var(--a);margin-top:3px}
+</style>
+<script>
+(function(){
+  let entries=[], roles={}, set={nameLinks:[],members:[],hidden:[]}, status="load", started=false;
+  const st={view:"day",date:"",from:"",to:"",hist:"",reg:"",mode:"manual",draft:null,paste:"",replace:false,filter:"",msg:""};
+  const MAX=3, el=()=>document.getElementById("tab-tip");
+  const can=()=>!!(window.__can&&window.__can("tip"));
+  const h=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const ymd=d=>d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+  const ago=n=>{const d=new Date();d.setDate(d.getDate()-n);return ymd(d);};
+  const md=s=>{const d=new Date(s+"T00:00:00");return (d.getMonth()+1)+"/"+d.getDate()+"("+"日月火水木金土"[d.getDay()]+")";};
+  const dates=()=>[...new Set(entries.map(e=>e.date))].sort().reverse();
+  const uniq=a=>[...new Set(a.filter(Boolean))];
+  // 名前の読み替え：元のサイトの旧名 → 名簿の旧名 の順
+  const resolve=n=>{ const old=(set.nameLinks||[]).find(x=>(x.formers||[]).includes(n)); if(old) n=old.name;
+    const members=window.__siteGetMiRoster?window.__siteGetMiRoster():[]; if(members.includes(n)) return n;
+    const f=window.__miFormers||{}; return members.find(m=>(f[m]||[]).includes(n))||n; };
+  const links=()=>{ const o={}; (set.nameLinks||[]).forEach(x=>x.formers.forEach(f=>(o[resolve(x.name)]=o[resolve(x.name)]||[]).push(f))); Object.entries(window.__miFormers||{}).forEach(([n,f])=>{ if(f.length) o[n]=uniq([...(o[n]||[]),...f]); }); return o; };
+  const hidden=()=>window.__siteGetMiHidden?window.__siteGetMiHidden():[];
+  const names=()=>uniq([...(window.__siteGetMiRoster?window.__siteGetMiRoster():[]),...entries.map(e=>e.name)]).sort((a,b)=>a.localeCompare(b,"ja"));
+  // 保存されている記録を、名簿の今の名前にそろえる（同じ日に重なった分は合計）
+  function normalize(){
+    const out=new Map();
+    entries.forEach(e=>{ const name=resolve(e.name), k=e.date+"|"+name; if(out.has(k)) out.get(k).count+=e.count; else out.set(k,{...e,name}); });
+    entries=[...out.values()];
+    Object.values(roles).forEach(r=>["captain","vip"].forEach(k=>{ if(r[k]) r[k]=resolve(r[k]); }));
+  }
+  const opts=(list,cur,first)=>`<option value="">${first}</option>`+list.map(n=>`<option value="${h(n)}" ${n===cur?"selected":""}>${h(n)}</option>`).join("");
+  const btn=(a,label,v,cls)=>`<button type="button" data-a="${a}" data-v="${h(v||"")}" class="${cls||""}">${label}</button>`;
+
+  function rank(list){ let pv, pr; return list.sort((a,b)=>b.v-a.v||a.n.localeCompare(b.n,"ja")).map((x,i)=>{const r=x.v===pv?pr:i+1;pv=x.v;pr=r;return {...x,r};}); }
+  function totals(from,to){ const m={}; entries.forEach(e=>{ if(e.date<from||e.date>to)return; const x=m[e.name]||(m[e.name]={n:e.name,v:0,days:0}); x.v+=e.count;x.days++; }); return rank(Object.values(m)); }
+  function roleText(from,to){ return [["captain","⚓船長"],["vip","⭐VIP"]].map(([k,label])=>{const c={};Object.keys(roles).forEach(d=>{if(d>=from&&d<=to&&roles[d][k])c[roles[d][k]]=(c[roles[d][k]]||0)+1;});
+    const t=Object.entries(c).sort((a,b)=>b[1]-a[1]).map(([n,v])=>h(n)+(from===to?"":`（${v}日）`)).join("、"); return t?`<div>${label}：${t}</div>`:"";}).join(""); }
+
+  function ranking(){
+    const ds=dates(); if(!ds.length) return `<div class="box dim">まだ寄付データがありません。</div>`;
+    const day=st.view==="day", date=ds.includes(st.date)?st.date:ds[0];
+    const from=day?date:(st.from||ds[0].slice(0,7)+"-01"), to=day?date:(st.to||ds[0]);
+    const list=totals(from,to), sum=list.reduce((a,x)=>a+x.v,0), max=Math.max(1,list[0]?list[0].v:1);
+    const span=Math.max(1,Math.round((new Date(to)-new Date(from))/864e5)+1);
+    const pick=day?`<div class="r"><select data-f="date">${ds.map(d=>`<option value="${d}" ${d===date?"selected":""}>${d.slice(0,4)}/${md(d)}</option>`).join("")}</select></div>`
+      :`<div class="r"><input type="date" data-f="from" value="${from}">〜<input type="date" data-f="to" value="${to}"></div><div class="r">${btn("preset","直近7日","7")}${btn("preset","直近30日","30")}${btn("preset","今月","month")}${btn("preset","全期間","all")}</div>`;
+    return pick+`<div class="r">${btn("image","📸 画像として保存")}</div><div class="box" id="tipCapture"><h3>飛行艇チップ 寄付枚数</h3><div class="dim">${day?md(date):from+" 〜 "+to}</div>
+      <div class="big">${sum.toLocaleString()}枚</div><div class="dim">乗船 ${list.length}人 ／ 寄付 ${list.filter(x=>x.v>0).length}人${day?"":` ／ 日平均 ${Math.round(sum/span)}枚`}</div>${roleText(from,to)}
+      ${list.map(x=>`<div class="line"><b style="width:26px">${x.r<4&&x.v?["🥇","🥈","🥉"][x.r-1]:x.r}</b><div class="nm" data-a="hist" data-v="${h(x.n)}">${h(x.n)}<div class="bar" style="width:${x.v/max*100}%"></div></div><b>${x.v}枚</b>${day?"":`<span class="dim">${x.days}日</span>`}</div>`).join("")}</div>`;
+  }
+  function history(){
+    const n=st.hist, mine=entries.filter(e=>e.name===n).sort((a,b)=>b.date.localeCompare(a.date)), sum=mine.reduce((a,e)=>a+e.count,0), f=links()[n];
+    return `<div class="box">${btn("back","‹ ランキングへ戻る")}<h3 style="margin-top:10px">${h(n)} の履歴</h3>${f?`<div class="dim">旧名：${f.map(h).join("、")}</div>`:""}
+      <div class="big">${sum}枚</div><div class="dim">乗船 ${mine.length}日 ／ 1日平均 ${mine.length?(sum/mine.length).toFixed(1):0}枚</div>${mine.map(e=>`<div class="line"><span class="nm">${e.date.slice(0,4)}/${md(e.date)}</span><b>${e.count}枚</b></div>`).join("")}</div>`;
+  }
+  function draft(date){
+    if(!st.draft||st.draft.date!==date){ let r=roles[date]; if(!r){const k=Object.keys(roles).sort().filter(d=>d<=date).pop();r=roles[k];}
+      st.draft={date,rows:entries.filter(e=>e.date===date).map(e=>({n:e.name,c:e.count})),captain:(r&&r.captain)||"",vip:(r&&r.vip)||""}; }
+    return st.draft;
+  }
+  function manage(){
+    const date=st.reg||(st.reg=ago(1)), d=draft(date), all=names(), shown=all.filter(n=>!hidden().includes(n)), inList=d.rows.map(r=>r.n);
+    const reg=st.mode==="manual"
+      ?`<div class="r"><select data-f="add">${opts(shown.filter(n=>!inList.includes(n)),"","メンバーを選んで追加")}</select>${btn("prev","前回のメンバーを追加")}</div>
+        ${d.rows.map(r=>`<div class="line"><span class="nm">${h(r.n)}</span>${[0,1,2,3].map(c=>`<button type="button" data-a="count" data-v="${h(r.n)}" data-c="${c}" class="${r.c===c?"on":""}">${c}</button>`).join("")}${btn("drop","✕",r.n)}</div>`).join("")}
+        <div class="r" style="margin-top:8px">${btn("register",`この内容で登録（${d.rows.length}人）`,"","on")}</div><div class="dim">この日の記録は、上の一覧の内容に置き換わります。</div>`
+      :`<textarea rows="5" data-f="paste" placeholder="名前,3,名前,2,名前,0">${h(st.paste)}</textarea><label class="r"><input type="checkbox" data-f="replace" ${st.replace?"checked":""}>この日の既存データを全て置き換える</label><div class="r">${btn("import","この内容で取り込む","","on")}</div>`;
+    const rows=entries.filter(e=>e.date===date&&(!st.filter||e.name===st.filter));
+    return `<div class="box"><h3>寄付の登録</h3><div class="r"><input type="date" data-f="reg" value="${date}">${btn("mode","手入力","manual",st.mode==="manual"?"on":"")}${btn("mode","一括貼り付け","paste",st.mode==="paste"?"on":"")}</div>
+      <div class="r">⚓<select data-f="captain">${opts(uniq([d.captain,...shown]),d.captain,"船長：未設定")}</select>⭐<select data-f="vip">${opts(uniq([d.vip,...shown]),d.vip,"VIP：未設定")}</select>${btn("roles","船長・VIPだけ保存")}</div>${reg}</div>
+    <div class="box"><h3>${md(date)} の登録済みデータ</h3><div class="r"><select data-f="filter">${opts(all,st.filter,"全員")}</select></div>
+      ${rows.map(e=>`<div class="line"><span class="nm">${h(e.name)}</span><b>${e.count}枚</b>${btn("delOne","削除",e.id,"del")}</div>`).join("")||'<div class="dim">記録はありません。</div>'}
+      <div class="r" style="margin-top:8px">${btn("delDay","この日を全て削除","","del")}${st.filter?btn("delName","この人の全期間の記録を削除",st.filter,"del"):""}</div></div>
+    <div class="box"><h3>元のサイトの記録を取り込む</h3><div class="dim">元のサイトは読み取るだけで変更しません。取り込む月の記録は、元のサイトの内容で上書きされます。</div><div class="r" style="margin-top:8px">${btn("migrate","取り込む")}</div></div>`;
+  }
+  function render(){
+    const root=el(); if(!root) return;
+    if(!started&&window.__chipStore){ started=true; window.__chipStore.watch((m,s,cached)=>{
+      if(cached) return;
+      entries=Object.values(m).flatMap(x=>x.list||[]); roles=Object.assign({},...Object.values(m).map(x=>x.roles||{}));
+      set={nameLinks:[],...(s||{})}; status="ok";
+      const a=document.activeElement; if(!(a&&root.contains(a)&&/TEXTAREA|INPUT/.test(a.tagName))) render();
+    },e=>{console.error(e);status="error";render();}); }
+    if(st.view==="manage"&&!can()) st.view="day";
+    if(status==="ok") normalize();
+    if(status!=="ok"){ root.innerHTML=`<div class="box">${status==="error"?"データを読み込めませんでした。通信状態を確認して、ページを開き直してください。":"読み込み中…"}</div>`; return; }
+    const tabs=[["day","日別"],["range","期間集計"]].concat(can()?[["manage","登録・管理"]]:[]);
+    root.innerHTML=(st.msg?`<div class="box">${h(st.msg)}</div>`:"")+`<div class="r">${tabs.map(([k,l])=>btn("view",l,k,st.view===k?"on":"")).join("")}</div>`+(st.view==="manage"?manage():st.hist?history():ranking());
+  }
+  window.__tipRender=render;
+  window.addEventListener("chipstore-ready",()=>{ if(!el().classList.contains("hidden")) render(); });
+
+  async function save(months){
+    render();
+    try{ for(const k of new Set(months)){ const list=entries.filter(e=>e.date.startsWith(k)); const r=Object.fromEntries(Object.entries(roles).filter(([d])=>d.startsWith(k))); await window.__chipStore.saveMonth(k,list,r); }
+      await window.__chipStore.saveSettings(set); st.msg="保存しました。"; }
+    catch(e){ console.error(e); st.msg="保存に失敗しました："+e.message; }
+    render();
+  }
+  function put(date,rows,replace){
+    if(replace) entries=entries.filter(e=>e.date!==date);
+    rows.forEach(r=>{ const x=entries.find(e=>e.date===date&&e.name===r.n); if(x) x.count=r.c; else entries.push({id:Math.random().toString(36).slice(2,9),date,name:r.n,count:r.c}); });
+  }
+  function setRoles(date){ const d=st.draft, r={}; if(d.captain)r.captain=d.captain; if(d.vip)r.vip=d.vip; if(r.captain||r.vip) roles[date]=r; else delete roles[date]; }
+  async function image(){
+    if(!window.html2canvas) return alert("画像化の準備ができていません。少し待ってから試してください。");
+    const c=await html2canvas(document.getElementById("tipCapture"),{scale:2,backgroundColor:document.body.classList.contains("admin-mode")?"#1E2430":"#ffffff"});
+    c.toBlob(async b=>{ const f=new File([b],"chip_donation.png",{type:"image/png"});
+      if(navigator.canShare&&navigator.canShare({files:[f]})){ try{ return await navigator.share({files:[f]}); }catch(e){ if(e.name==="AbortError") return; } }
+      const a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download=f.name; a.click(); });
+  }
+  function click(ev){
+    const t=ev.target.closest("[data-a]"); if(!t) return; const a=t.dataset.a, v=t.dataset.v; st.msg="";
+    if(a==="view"){st.view=v;st.hist="";st.draft=null;} else if(a==="hist")st.hist=v; else if(a==="back")st.hist="";
+    else if(a==="image") return image();
+    else if(a==="preset"){ st.to=ymd(new Date()); st.from=v==="all"?(dates().pop()||st.to):v==="month"?st.to.slice(0,7)+"-01":ago(+v-1); }
+    else {
+      if(!can()) return;
+      const date=st.reg, d=draft(date), m=date.slice(0,7);
+      const add=(n,c)=>{ n=resolve((n||"").trim()); if(n&&!d.rows.some(r=>r.n===n)) d.rows.push({n,c}); };
+      if(a==="mode")st.mode=v;
+      else if(a==="prev"){const p=dates().find(x=>x<date); entries.filter(e=>e.date===p&&!hidden().includes(e.name)).forEach(e=>add(e.name,0));}
+      else if(a==="count")d.rows.find(r=>r.n===v).c=+t.dataset.c;
+      else if(a==="drop")d.rows=d.rows.filter(r=>r.n!==v);
+      else if(a==="register"){ if(!d.rows.length) return alert("メンバーを追加してください。"); put(date,d.rows,true); setRoles(date); return save([m]); }
+      else if(a==="roles"){ setRoles(date); return save([m]); }
+      else if(a==="import"){
+        const k=st.paste.split(/[,，、､\n\r\t]+/).map(s=>s.trim()).filter(Boolean), rows=new Map(), bad=[];
+        for(let i=0;i<k.length;){ const x=/^[x×*]?\s*(\d+)\s*(枚|個|こ)?$/i.exec((k[i+1]||"").normalize("NFKC"));
+          if(x){ if(+x[1]<=MAX) rows.set(resolve(k[i]),+x[1]); else bad.push(k[i]+" "+x[1]); i+=2; } else { bad.push(k[i]); i++; } }
+        if(!rows.size) return alert("読み取れる項目がありません。「名前,枚数」の形で入力してください。");
+        if(bad.length&&!confirm("読み取れない項目があります："+bad.join("、")+"\nそれ以外を登録しますか？")) return;
+        put(date,[...rows].map(([n,c])=>({n,c})),st.replace); setRoles(date); st.paste=""; st.draft=null; return save([m]);
+      }
+      else if(a==="delOne"){ const e=entries.find(e=>e.id===v&&e.date===date); if(!e||!confirm(e.name+" の記録を削除しますか？")) return; entries=entries.filter(x=>x!==e); st.draft=null; return save([m]); }
+      else if(a==="delDay"){ if(!confirm(md(date)+" の記録（船長・VIPを含む）を全て削除しますか？")) return; entries=entries.filter(e=>e.date!==date); delete roles[date]; st.draft=null; return save([m]); }
+      else if(a==="delName"){ if(!confirm(v+" の全期間の記録を削除しますか？")) return; const ms=entries.filter(e=>e.name===v).map(e=>e.date.slice(0,7)); entries=entries.filter(e=>e.name!==v); st.draft=null; return save(ms); }
+      else if(a==="migrate"){ if(!confirm("元のサイトの記録を取り込みますか？")) return;
+        return window.__chipStore.readOld().then(o=>{ const ks=Object.keys(o.months); if(!ks.length) return alert("元のサイトに記録が見つかりませんでした。");
+          ks.forEach(k=>{ entries=entries.filter(e=>!e.date.startsWith(k)).concat(o.months[k].list||[]); Object.keys(roles).forEach(d=>{if(d.startsWith(k))delete roles[d];}); Object.assign(roles,o.months[k].roles||{}); });
+          if(o.settings) set={...set,...o.settings}; st.draft=null; return save(ks); }).catch(e=>alert("取り込みに失敗しました："+e.message)); }
+    }
+    render();
+  }
+  function change(ev){
+    const t=ev.target, f=t.dataset.f; if(!f) return;
+    if(f==="paste"){ st.paste=t.value; return; }
+    if(f==="replace") st.replace=t.checked;
+    else if(f==="add"){ if(t.value) draft(st.reg).rows.push({n:t.value,c:1}); }
+    else if(f==="captain"||f==="vip") draft(st.reg)[f]=t.value;
+    else { if(!t.value&&f!=="filter") return; st[f]=t.value; if(f==="reg") st.draft=null; }
+    render();
+  }
+  el().addEventListener("click",click); el().addEventListener("change",change);
 })();
 </script>
 </body>
