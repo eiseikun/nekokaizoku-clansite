@@ -1259,7 +1259,14 @@ function logoutAdmin() {
 const LOCK_ICON_CLOSED = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
 const LOCK_ICON_OPEN = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/></svg>';
 /* 個人ページ（鍵）ボタンは魔物襲来タブでのみ表示 */
+// 黄色いバーは、表示中のページを編集できるときだけ出す
+function syncAdminBanner() {
+  const tab = ["ranking","roster","expedition","wiki"].find(t => !document.getElementById("tab-" + t).classList.contains("hidden"));
+  const key = tab === "ranking" ? "mamono" : tab === "wiki" ? wikiSubTab : tab; // wikiSubTab は "wiki" か "tier"
+  document.getElementById("adminModeBanner").classList.toggle("hidden", !(key && window.__can(key)));
+}
 function syncPersonalBtn() {
+  syncAdminBanner();
   const pb = document.getElementById("personalPageBtn");
   if (!pb) return;
   const rk = document.getElementById("tab-ranking");
@@ -1286,7 +1293,7 @@ function updateAdminUI() {
   gBtn.classList.toggle("hidden", !window.__can("wiki")); gBtn.classList.toggle("inline-flex", window.__can("wiki"));
   if (!window.__can("wiki")) cancelWikiEdit();
   document.body.classList.toggle("admin-mode", isAdminAuthenticated);
-  document.getElementById("adminModeBanner").classList.toggle("hidden", !isAdminAuthenticated);
+  syncAdminBanner();
   renderRosterView();
   if (window.miApi) window.miApi.syncAdmin();
 }
@@ -2527,6 +2534,7 @@ function moveSkillInBoard(skillId, targetTierKey, beforeSkillId) {
 
 function setWikiSubTab(sub) {
   wikiSubTab = sub === "tier" ? "tier" : "wiki";
+  syncAdminBanner();
   const bW = document.getElementById("wikiSubBtn-wiki"), bT = document.getElementById("wikiSubBtn-tier");
   const pW = document.getElementById("wikiSubPanel-wiki"), pT = document.getElementById("wikiSubPanel-tier");
   const act = "py-1.5 rounded-md text-xs font-bold bg-[#231F1E] text-white";
