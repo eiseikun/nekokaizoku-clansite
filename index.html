@@ -8145,12 +8145,36 @@ body.admin-mode #tab-tip .tv{--gold:#E8CF7A;--gbg:#3A3320;--gbd:#D4AF37;--sbg:#3
 #tab-tip .num.silver{border-color:var(--sbd);background:var(--sbg);color:var(--stx)}
 #tab-tip .num.bronze{border-color:var(--bbd);background:var(--bbg);color:var(--btx)}
 #tab-tip .days{font-size:9px;color:var(--d);font-weight:600}
+/* ---- 登録・管理：元サイトと同じ構成 ---- */
+#tab-tip .sec-t{display:flex;width:100%;justify-content:space-between;padding:12px 14px;font-size:13.5px;font-weight:700;background:var(--c);border-radius:10px;margin-bottom:8px}
+#tab-tip .lab{display:block;font-size:11px;font-weight:700;color:var(--d);margin:0 0 4px}
+#tab-tip .field{margin-bottom:12px}
+#tab-tip .field>select,#tab-tip .field>input,#tab-tip .field>textarea{width:100%}
+#tab-tip .sub{background:var(--c2);border:1px solid var(--l);border-radius:10px;padding:10px;margin-bottom:12px}
+#tab-tip .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#tab-tip .two select{width:100%;min-width:0}
+#tab-tip .modes{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px}
+#tab-tip button.wide{display:block;width:100%;padding:10px;font-weight:700}
+#tab-tip button.prim{background:var(--a);border-color:var(--a);color:#fff}
+#tab-tip button.wide.date{font-size:14px;background:var(--c2)}
+#tab-tip .cal{border:1px solid var(--l);border-radius:10px;padding:8px;margin-top:6px}
+#tab-tip .cal-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;font-weight:700}
+#tab-tip .cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;text-align:center}
+#tab-tip .cal-wd{font-size:10px;color:var(--d)}
+#tab-tip .cal-grid button{padding:6px 0;line-height:1.1;min-width:0}
+#tab-tip .cal-grid button i{display:block;font-style:normal;font-size:8px;height:8px;color:var(--a)}
+#tab-tip .cal-grid button.on i{color:#fff}
+#tab-tip .sugs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#tab-tip .sugs button{border-radius:999px}
+#tab-tip .man{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--l)}
+#tab-tip .man button{width:32px;height:32px;padding:0;font-size:15px}
+#tab-tip .man button:disabled{opacity:.3}
 @media (max-width:400px){#tab-tip .hero-val{font-size:34px}}
 </style>
 <script>
 (function(){
   let entries=[], roles={}, set={nameLinks:[],members:[],hidden:[]}, status="load", started=false;
-  const st={view:"day",date:"",from:"",to:"",hist:"",reg:"",mode:"manual",draft:null,paste:"",replace:false,filter:"",msg:""};
+  const st={view:"day",date:"",from:"",to:"",hist:"",reg:"",mode:"manual",draft:null,paste:"",replace:false,filter:"",msg:"",open:{import:true,manage:false},cal:false,calMonth:"",search:"",showAll:false,drafts:{},result:null,mdate:""};
   const MAX=3, el=()=>document.getElementById("tab-tip");
   const can=()=>!!(window.__can&&window.__can("tip"));
   const h=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -8228,24 +8252,88 @@ body.admin-mode #tab-tip .tv{--gold:#E8CF7A;--gbg:#3A3320;--gbd:#D4AF37;--sbg:#3
     return `<div class="box">${btn("back","‹ ランキングへ戻る")}<h3 style="margin-top:10px">${h(n)} の履歴</h3>${f?`<div class="dim">旧名：${f.map(h).join("、")}</div>`:""}
       <div class="big">${sum}枚</div><div class="dim">乗船 ${mine.length}日 ／ 1日平均 ${mine.length?(sum/mine.length).toFixed(1):0}枚</div>${mine.map(e=>`<div class="line"><span class="nm">${e.date.slice(0,4)}/${md(e.date)}</span><b>${e.count}枚</b></div>`).join("")}</div>`;
   }
+  const longD=x=>{const d=new Date(x+"T00:00:00");return `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日(${"日月火水木金土"[d.getDay()]})`;};
+  // 日付ごとの下書き。未編集のまま登録データが変わったら作り直す
   function draft(date){
-    if(!st.draft||st.draft.date!==date){ let r=roles[date]; if(!r){const k=Object.keys(roles).sort().filter(d=>d<=date).pop();r=roles[k];}
-      st.draft={date,rows:entries.filter(e=>e.date===date).map(e=>({n:e.name,c:e.count})),captain:(r&&r.captain)||"",vip:(r&&r.vip)||""}; }
-    return st.draft;
+    const mine=entries.filter(e=>e.date===date), sig=JSON.stringify([mine.map(e=>e.name+":"+e.count).sort(),roles[date]||null]);
+    let d=st.drafts[date];
+    if(!d||(!d.dirty&&d.sig!==sig)){ let r=roles[date]; if(!r){const k=Object.keys(roles).sort().filter(x=>x<=date).pop();r=roles[k];}
+      d=st.drafts[date]={sig,dirty:false,rows:mine.sort((a,b)=>b.count-a.count||a.name.localeCompare(b.name,"ja")).map(e=>({n:e.name,c:e.count})),captain:(r&&r.captain)||"",vip:(r&&r.vip)||""}; }
+    return d;
   }
+  // 候補：直近10回の乗船が多い順 → 累計 → 五十音
+  function donorNames(){
+    const recent=new Set(dates().slice(0,10)), r={}, t={};
+    entries.forEach(e=>{ t[e.name]=(t[e.name]||0)+1; if(recent.has(e.date)) r[e.name]=(r[e.name]||0)+1; });
+    return names().filter(n=>!hidden().includes(n)).sort((a,b)=>(r[b]||0)-(r[a]||0)||(t[b]||0)-(t[a]||0)||a.localeCompare(b,"ja"));
+  }
+  const norm=x=>String(x||"").normalize("NFKC").toLowerCase().replace(/[\u30a1-\u30f6]/g,c=>String.fromCharCode(c.charCodeAt(0)-0x60)).replace(/\s+/g,"");
+  function suggest(d){
+    const used=new Set(d.rows.map(r=>r.n)), q=norm(st.search), l=links();
+    let c=donorNames().filter(n=>!used.has(n)), html="";
+    if(q){
+      const hit=c.map(n=>{ const i=[n,...(l[n]||[])].map(norm).findIndex(x=>x.includes(q)); return {n,i,head:i>=0&&norm([n,...(l[n]||[])][i]).startsWith(q)}; })
+        .filter(x=>x.i>=0).sort((a,b)=>b.head-a.head).slice(0,12);
+      html=hit.map(x=>btn("add",h(x.n),x.n)).join("");
+      const typed=resolve(st.search.trim());
+      if(typed&&!used.has(typed)&&!names().includes(typed)) html+=btn("add",`＋「${h(typed)}」を新しいメンバーとして追加`,typed);
+      return html?`<div class="sugs">${html}</div>`:`<div class="dim">候補がありません。</div>`;
+    }
+    const shown=st.showAll?c:c.slice(0,18);
+    html=shown.map(n=>btn("add",h(n),n)).join("")+(c.length>shown.length?btn("all",`すべて表示（残り${c.length-shown.length}人）`):"");
+    return html?`<div class="sugs">${html}</div>`:`<div class="dim">追加できるメンバーはいません。</div>`;
+  }
+  function calendar(sel){
+    const [y,m]=(st.calMonth||sel.slice(0,7)).split("-").map(Number), has=new Set(dates());
+    let cells="日月火水木金土".split("").map(w=>`<div class="cal-wd">${w}</div>`).join("")+"<div></div>".repeat(new Date(y,m-1,1).getDay());
+    for(let i=1;i<=new Date(y,m,0).getDate();i++){ const x=ymd(new Date(y,m-1,i)); cells+=btn("pickDate",`${i}<i>${has.has(x)?"●":""}</i>`,x,x===sel?"on":""); }
+    return `<div class="cal"><div class="cal-head">${btn("month","‹","-1")}<span>${y}年${m}月</span>${btn("month","›","1")}</div><div class="cal-grid">${cells}</div><div class="dim">●付きの日は登録済みです</div></div>`;
+  }
+  function roleSelect(k,label,d){
+    const list=uniq([d[k],...Object.keys(roles).sort().reverse().flatMap(x=>[roles[x].captain,roles[x].vip]),...donorNames()]);
+    return `<div><label class="lab">${label}</label><select data-f="${k}">${opts(list,d[k],"未設定")}<option value="__new__">✏️ 新しい名前を入力…</option></select></div>`;
+  }
+  function resultNote(date){
+    const r=st.result; if(!r||r.date!==date) return "";
+    return `<div class="sub" style="margin-top:10px"><b>${md(date)}：${r.rows.length}人・合計${r.rows.reduce((a,x)=>a+x.c,0)}枚を登録しました</b>`
+      +(r.paste?`<div class="dim">登録した内容：${r.rows.map(x=>h(x.n)+" "+x.c).join("、")}</div>`
+        +(r.conv.length?`<div class="dim">旧名から変換：${r.conv.map(h).join("、")}</div>`:"")
+        +(r.dup.length?`<div class="dim">貼り付け内で重複（後の値を採用）：${r.dup.map(h).join("、")}</div>`:"")
+        +(r.bad.length?`<div class="dim">読み取れなかった／範囲外の項目：${r.bad.map(h).join("、")}</div>`:""):"")+`</div>`;
+  }
+  // 「登録済みデータ」で絞り込み中の記録
+  function selection(){
+    const ds=dates(), date=st.mdate==="__all__"?"":(ds.includes(st.mdate)?st.mdate:ds[0]||""), name=st.filter;
+    return {date,name,rows:entries.filter(e=>(!date||e.date===date)&&(!name||e.name===name)).sort((a,b)=>b.date.localeCompare(a.date)||b.count-a.count||a.name.localeCompare(b.name,"ja"))};
+  }
+  const section=(k,title,body)=>btn("sec",`<span>${title}</span><span>${st.open[k]?"▾":"▸"}</span>`,k,"sec-t")+(st.open[k]?`<div class="box">${body}</div>`:"");
   function manage(){
-    const date=st.reg||(st.reg=ago(1)), d=draft(date), all=names(), shown=all.filter(n=>!hidden().includes(n)), inList=d.rows.map(r=>r.n);
-    const reg=st.mode==="manual"
-      ?`<div class="r"><select data-f="add">${opts(shown.filter(n=>!inList.includes(n)),"","メンバーを選んで追加")}</select>${btn("prev","前回のメンバーを追加")}</div>
-        ${d.rows.map(r=>`<div class="line"><span class="nm">${h(r.n)}</span>${[0,1,2,3].map(c=>`<button type="button" data-a="count" data-v="${h(r.n)}" data-c="${c}" class="${r.c===c?"on":""}">${c}</button>`).join("")}${btn("drop","✕",r.n)}</div>`).join("")}
-        <div class="r" style="margin-top:8px">${btn("register",`この内容で登録（${d.rows.length}人）`,"","on")}</div><div class="dim">この日の記録は、上の一覧の内容に置き換わります。</div>`
-      :`<textarea rows="5" data-f="paste" placeholder="名前,3,名前,2,名前,0">${h(st.paste)}</textarea><label class="r"><input type="checkbox" data-f="replace" ${st.replace?"checked":""}>この日の既存データを全て置き換える</label><div class="r">${btn("import","この内容で取り込む","","on")}</div>`;
-    const rows=entries.filter(e=>e.date===date&&(!st.filter||e.name===st.filter));
-    return `<div class="box"><h3>寄付の登録</h3><div class="r"><input type="date" data-f="reg" value="${date}">${btn("mode","手入力","manual",st.mode==="manual"?"on":"")}${btn("mode","一括貼り付け","paste",st.mode==="paste"?"on":"")}</div>
-      <div class="r">⚓<select data-f="captain">${opts(uniq([d.captain,...shown]),d.captain,"船長：未設定")}</select>⭐<select data-f="vip">${opts(uniq([d.vip,...shown]),d.vip,"VIP：未設定")}</select>${btn("roles","船長・VIPだけ保存")}</div>${reg}</div>
-    <div class="box"><h3>${md(date)} の登録済みデータ</h3><div class="r"><select data-f="filter">${opts(all,st.filter,"全員")}</select></div>
-      ${rows.map(e=>`<div class="line"><span class="nm">${h(e.name)}</span><b>${e.count}枚</b>${btn("delOne","削除",e.id,"del")}</div>`).join("")||'<div class="dim">記録はありません。</div>'}
-      <div class="r" style="margin-top:8px">${btn("delDay","この日を全て削除","","del")}${st.filter?btn("delName","この人の全期間の記録を削除",st.filter,"del"):""}</div></div>`;
+    const date=st.reg||(st.reg=ago(1)), d=draft(date), total=d.rows.reduce((a,r)=>a+r.c,0), prev=dates().find(x=>x<date);
+    const manual=`<div class="dim field">メンバーをタップして追加し、＋／−で枚数（0〜3）を調整します。0枚は「寄付せず乗船」です。数字をタップすると 0→1→2→3 と切り替わります。</div>
+      <div class="field"><label class="lab">メンバーを追加（名前を入力すると候補が絞り込まれます）</label><input type="text" data-f="search" autocomplete="off" placeholder="例：えい" value="${h(st.search)}"><div id="tipSuggest">${suggest(d)}</div></div>
+      ${prev?`<div class="r">${btn("prev",`📋 前回（${md(prev)}）の乗船メンバーを追加`)}</div>`:""}
+      <div class="sub"><b>この日の乗船メンバー（${d.rows.length}人・合計${total}枚）</b>
+        ${d.rows.map(r=>`<div class="man"><span class="nm">${h(r.n)}</span><button type="button" data-a="step" data-v="${h(r.n)}" data-c="-1" ${r.c<=0?"disabled":""}>−</button>${btn("cycle",r.c,r.n,r.c?"on":"")}<button type="button" data-a="step" data-v="${h(r.n)}" data-c="1" ${r.c>=MAX?"disabled":""}>＋</button>${btn("drop","✕",r.n,"del")}</div>`).join("")||'<div class="dim">まだ誰も追加されていません。上の候補をタップしてください。</div>'}</div>
+      ${btn("register",`この内容で登録（${d.rows.length}人）`,"","wide prim")}<div class="dim" style="margin:6px 0 10px">登録すると、この日の既存データはこの一覧の内容に置き換わります。</div>${btn("clear","一覧をすべて外す")}`;
+    const paste=`<div class="dim field">「名前,枚数,名前,枚数,…」の形式で貼り付けてください（改行区切りも可）。<br>例：えいせい,3,にゃんこ船長,3,モジュ,2,ぐんじ,0<br>枚数は0〜3です（0＝寄付せず乗船）。<br>同じ日付・同じ名前のデータがある場合は、枚数を上書きします。</div>
+      <div class="field"><label class="lab">貼り付け</label><textarea rows="5" data-f="paste" placeholder="えいせい,3,にゃんこ船長,3,モジュ,2">${h(st.paste)}</textarea></div>
+      <label class="sub r"><input type="checkbox" data-f="replace" ${st.replace?"checked":""}><span class="nm"><b>この日の既存データを全て置き換える</b><div class="dim">オフ：貼り付けた人だけ上書き／オン：その日の他の人のデータは削除</div></span></label>
+      ${btn("import","この内容で取り込む","","wide prim")}`;
+    const reg=`<div class="field"><label class="lab">日付</label>${btn("cal",longD(date),"","wide date")}${st.cal?calendar(date):""}</div>
+      <div class="sub"><b>⚓ 船長・⭐ VIP（寄付なしの特別枠）</b><div class="dim field">手入力・一括貼り付けの両方で共通です。日付を切り替えても、その日に保存済みでなければ前回の選択を引き継ぎます。登録時に一緒に保存されます。</div>
+        <div class="two field">${roleSelect("captain","⚓ 船長",d)}${roleSelect("vip","⭐ VIP",d)}</div>${btn("roles","💾 この日の船長・VIPだけ保存","","wide")}</div>
+      <div class="modes">${btn("mode","✋ 手入力","manual",st.mode==="manual"?"on":"")}${btn("mode","📋 一括貼り付け","paste",st.mode==="paste"?"on":"")}</div>
+      ${st.mode==="manual"?manual:paste}${resultNote(date)}`;
+    const ds=dates(), sel=selection(), n=sel.rows.length, ro=sel.date&&roles[sel.date];
+    const bulk=sel.date&&!sel.name?"この日のデータを全て削除":sel.name&&!sel.date?`「${h(sel.name)}」の記録を全て削除（${n}件）`:!sel.date&&!sel.name?`全期間・全員のデータを全て削除（${n}件）`:`表示中の${n}件を削除`;
+    const list=!ds.length?'<div class="dim">登録されたデータはありません。</div>':`<div class="dim field">日付とメンバーをそれぞれ指定して絞り込めます。一覧の「削除」で1件ずつ、下のボタンで表示中の記録をまとめて削除できます。</div>
+      <div class="field"><label class="lab">日付（${ds.length}日分）</label><select data-f="mdate"><option value="__all__" ${sel.date?"":"selected"}>すべての日付</option>${ds.map(x=>`<option value="${x}" ${x===sel.date?"selected":""}>${longD(x)}</option>`).join("")}</select></div>
+      <div class="field"><label class="lab">メンバー</label><select data-f="filter">${opts(uniq([sel.name,...names()]),sel.name,"全員")}</select></div>
+      <div class="dim">${n}件・合計 <b>${sel.rows.reduce((a,e)=>a+e.count,0)}</b> 枚${n>300?"（先頭300件を表示）":""}${ro?`<br>船長：${h(ro.captain||"未設定")}　VIP：${h(ro.vip||"未設定")}`:""}</div>
+      ${sel.rows.slice(0,300).map(e=>`<div class="line">${sel.date?"":`<span class="dim">${e.date.replace(/-/g,"/")}</span>`}<span class="nm">${h(e.name)}</span><b>${e.count}枚</b>${btn("delOne","削除",e.id,"del")}</div>`).join("")}
+      ${n?`<div style="margin-top:12px">${btn("delSel",bulk,"","wide del")}</div>`:'<div class="dim">該当する記録はありません。</div>'}`;
+    return `<div class="tv"><div class="box"><h3 style="margin-bottom:2px">⚙ 管理者パネル（チップ寄付）</h3><div class="dim">☁️ 変更は全員に共有されます</div></div>
+      ${section("import","✏️ 登録（手入力・一括貼り付け）",reg)}${section("manage","🗂 登録済みデータの確認・削除",list)}</div>`;
   }
   function render(){
     const root=el(); if(!root) return;
@@ -8277,7 +8365,7 @@ body.admin-mode #tab-tip .tv{--gold:#E8CF7A;--gbg:#3A3320;--gbd:#D4AF37;--sbg:#3
     if(replace) entries=entries.filter(e=>e.date!==date);
     rows.forEach(r=>{ const x=entries.find(e=>e.date===date&&e.name===r.n); if(x) x.count=r.c; else entries.push({id:Math.random().toString(36).slice(2,9),date,name:r.n,count:r.c}); });
   }
-  function setRoles(date){ const d=st.draft, r={}; if(d.captain)r.captain=d.captain; if(d.vip)r.vip=d.vip; if(r.captain||r.vip) roles[date]=r; else delete roles[date]; }
+  function setRoles(date){ const d=draft(date), r={}; if(d.captain)r.captain=d.captain; if(d.vip)r.vip=d.vip; if(r.captain||r.vip) roles[date]=r; else delete roles[date]; }
   async function image(){
     if(!window.html2canvas) return alert("画像化の準備ができていません。少し待ってから試してください。");
     const c=await html2canvas(document.getElementById("tipCapture"),{scale:2,backgroundColor:document.body.classList.contains("admin-mode")?"#1E2430":"#ffffff"});
@@ -8287,42 +8375,61 @@ body.admin-mode #tab-tip .tv{--gold:#E8CF7A;--gbg:#3A3320;--gbd:#D4AF37;--sbg:#3
   }
   function click(ev){
     const t=ev.target.closest("[data-a]"); if(!t) return; const a=t.dataset.a, v=t.dataset.v; st.msg="";
-    if(a==="view"){st.view=v;st.hist="";st.draft=null;} else if(a==="day")st.date=v; else if(a==="hist")st.hist=v; else if(a==="back")st.hist="";
+    if(a==="view"){st.view=v;st.hist="";} else if(a==="day")st.date=v; else if(a==="hist")st.hist=v; else if(a==="back")st.hist="";
     else if(a==="image") return image();
     else if(a==="preset"){ st.to=ymd(new Date()); st.from=v==="all"?(dates().pop()||st.to):v==="month"?st.to.slice(0,7)+"-01":ago(+v-1); }
     else {
       if(!can()) return;
       const date=st.reg, d=draft(date), m=date.slice(0,7);
       const add=(n,c)=>{ n=resolve((n||"").trim()); if(n&&!d.rows.some(r=>r.n===n)) d.rows.push({n,c}); };
+      const edit=()=>{ d.dirty=true; st.result=null; };
       if(a==="mode")st.mode=v;
-      else if(a==="prev"){const p=dates().find(x=>x<date); entries.filter(e=>e.date===p&&!hidden().includes(e.name)).forEach(e=>add(e.name,0));}
-      else if(a==="count")d.rows.find(r=>r.n===v).c=+t.dataset.c;
-      else if(a==="drop")d.rows=d.rows.filter(r=>r.n!==v);
-      else if(a==="register"){ if(!d.rows.length) return alert("メンバーを追加してください。"); put(date,d.rows,true); setRoles(date); return save([m]); }
+      else if(a==="sec")st.open[v]=!st.open[v];
+      else if(a==="cal"){st.cal=!st.cal;st.calMonth="";}
+      else if(a==="month"){const [y,mo]=(st.calMonth||date.slice(0,7)).split("-").map(Number); st.calMonth=ymd(new Date(y,mo-1+Number(v),1)).slice(0,7);}
+      else if(a==="pickDate"){st.reg=v;st.cal=false;st.search="";st.result=null;}
+      else if(a==="all")st.showAll=true;
+      else if(a==="add"){add(v,1);st.search="";edit();}
+      else if(a==="prev"){const p=dates().find(x=>x<date); entries.filter(e=>e.date===p&&!hidden().includes(e.name)).forEach(e=>add(e.name,0));edit();}
+      else if(a==="step"){const r=d.rows.find(r=>r.n===v); r.c=Math.max(0,Math.min(MAX,r.c+Number(t.dataset.c)));edit();}
+      else if(a==="cycle"){const r=d.rows.find(r=>r.n===v); r.c=(r.c+1)%(MAX+1);edit();}
+      else if(a==="drop"){d.rows=d.rows.filter(r=>r.n!==v);edit();}
+      else if(a==="clear"){d.rows=[];edit();}
+      else if(a==="register"){ if(!d.rows.length) return alert("メンバーを追加してください。"); put(date,d.rows,true); setRoles(date); st.result={date,rows:d.rows.slice()}; delete st.drafts[date]; return save([m]); }
       else if(a==="roles"){ setRoles(date); return save([m]); }
       else if(a==="import"){
-        const k=st.paste.split(/[,，、､\n\r\t]+/).map(s=>s.trim()).filter(Boolean), rows=new Map(), bad=[];
+        const k=st.paste.split(/[,，、､\n\r\t]+/).map(s=>s.trim()).filter(Boolean), raw=new Map(), rows=new Map(), bad=[], dup=[], conv=[];
         for(let i=0;i<k.length;){ const x=/^[x×*]?\s*(\d+)\s*(枚|個|こ)?$/i.exec((k[i+1]||"").normalize("NFKC"));
-          if(x){ if(+x[1]<=MAX) rows.set(resolve(k[i]),+x[1]); else bad.push(k[i]+" "+x[1]); i+=2; } else { bad.push(k[i]); i++; } }
-        if(!rows.size) return alert("読み取れる項目がありません。「名前,枚数」の形で入力してください。");
+          if(x){ if(+x[1]<=MAX){ if(raw.has(k[i])) dup.push(k[i]); raw.set(k[i],+x[1]); } else bad.push(k[i]+" "+x[1]); i+=2; } else { bad.push(k[i]); i++; } }
+        raw.forEach((c,r)=>{ const nm=resolve(r); if(nm!==r) conv.push(r+" → "+nm); rows.set(nm,(rows.get(nm)||0)+c); });
+        if(!rows.size) return alert("読み取れる項目がありません。「名前,枚数」の形で、枚数は0〜3で入力してください。");
         if(bad.length&&!confirm("読み取れない項目があります："+bad.join("、")+"\nそれ以外を登録しますか？")) return;
-        put(date,[...rows].map(([n,c])=>({n,c})),st.replace); setRoles(date); st.paste=""; st.draft=null; return save([m]);
+        const list=[...rows].map(([n,c])=>({n,c}));
+        put(date,list,st.replace); setRoles(date); st.paste=""; st.result={date,rows:list,paste:true,bad,dup,conv}; delete st.drafts[date]; return save([m]);
       }
-      else if(a==="delOne"){ const e=entries.find(e=>e.id===v&&e.date===date); if(!e||!confirm(e.name+" の記録を削除しますか？")) return; entries=entries.filter(x=>x!==e); st.draft=null; return save([m]); }
-      else if(a==="delDay"){ if(!confirm(md(date)+" の記録（船長・VIPを含む）を全て削除しますか？")) return; entries=entries.filter(e=>e.date!==date); delete roles[date]; st.draft=null; return save([m]); }
-      else if(a==="delName"){ if(!confirm(v+" の全期間の記録を削除しますか？")) return; const ms=entries.filter(e=>e.name===v).map(e=>e.date.slice(0,7)); entries=entries.filter(e=>e.name!==v); st.draft=null; return save(ms); }
+      else if(a==="delOne"){ const e=entries.find(e=>e.id===v); if(!e||!confirm(md(e.date)+" の "+e.name+" の記録を削除しますか？")) return; entries=entries.filter(x=>x!==e); delete st.drafts[e.date]; return save([e.date.slice(0,7)]); }
+      else if(a==="delSel"){ const sel=selection(); if(!sel.rows.length) return; const day=sel.date&&!sel.name;
+        const label=(sel.date?longD(sel.date):"全期間")+"／"+(sel.name||"全員");
+        if(!confirm("【"+label+"】の寄付データ "+sel.rows.length+"件を削除します。"+(day?"\n（船長・VIPの設定も解除されます）":"")+"\nこの操作は取り消せません。よろしいですか？")) return;
+        if(!sel.date&&!sel.name&&!confirm("全期間・全員のデータが削除されます。本当によろしいですか？")) return;
+        const gone=new Set(sel.rows), ms=sel.rows.map(e=>e.date.slice(0,7)); entries=entries.filter(e=>!gone.has(e));
+        if(day) delete roles[sel.date];
+        st.drafts={}; st.mdate=""; return save(ms); }
     }
     render();
   }
   function change(ev){
     const t=ev.target, f=t.dataset.f; if(!f) return;
     if(f==="paste"){ st.paste=t.value; return; }
+    if(f==="search") return;
     if(f==="replace") st.replace=t.checked;
-    else if(f==="add"){ if(t.value) draft(st.reg).rows.push({n:t.value,c:1}); }
-    else if(f==="captain"||f==="vip") draft(st.reg)[f]=t.value;
-    else { if(!t.value&&f!=="filter") return; st[f]=t.value; if(f==="reg") st.draft=null; }
+    else if(f==="captain"||f==="vip"){ const d=draft(st.reg); let v=t.value; if(v==="__new__") v=resolve((prompt("名前を入力してください","")||"").trim()); d[f]=v; d.dirty=true; }
+    else { if(!t.value&&f!=="filter") return; st[f]=t.value; }
     render();
   }
+  // 検索中は候補の部分だけ更新する（入力欄のフォーカスを保つ）
+  el().addEventListener("input",ev=>{ const t=ev.target; if(t.dataset.f==="paste") st.paste=t.value;
+    if(t.dataset.f==="search"){ st.search=t.value; document.getElementById("tipSuggest").innerHTML=suggest(draft(st.reg)); } });
   el().addEventListener("click",click); el().addEventListener("change",change);
 })();
 </script>
