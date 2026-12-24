@@ -705,8 +705,8 @@ body.admin-mode .border-emerald-300{border-color:#3F7A55!important}
   <div id="wikiDeleteAuthModal" class="hidden fixed inset-0 z-50 bg-black/40 flex items-center justify-center p-4">
     <div class="bg-white rounded-lg max-w-sm w-full p-5 space-y-4 border border-[#E5DED4]">
       <div class="flex items-center justify-between"><h3 class="font-bold text-sm">Wikiページの削除確認</h3><button type="button" onclick="closeWikiDeleteModal()" class="text-[#6E6762] font-bold">✕</button></div>
-      <p class="text-xs text-[#6E6762]">ページ「<strong id="deleteWikiTargetTitle" class="text-[#231F1E]">-</strong>」を削除します。改めて管理者パスワードを入力してください。</p>
-      <input type="password" id="wikiDeletePasswordInput" placeholder="管理者パスワード" class="w-full text-sm border border-[#D8CFC2] rounded-md px-3 py-2" onkeydown="if(event.key==='Enter') executeWikiDeleteWithPassword()">
+      <p class="text-xs text-[#6E6762]">ページ「<strong id="deleteWikiTargetTitle" class="text-[#231F1E]">-</strong>」を削除します。改めて管理者パスワードか個人パスワードを入力してください。</p>
+      <input type="password" id="wikiDeletePasswordInput" placeholder="管理者または個人パスワード" class="w-full text-sm border border-[#D8CFC2] rounded-md px-3 py-2" onkeydown="if(event.key==='Enter') executeWikiDeleteWithPassword()">
       <div id="wikiDeleteAuthError" class="hidden text-xs font-bold text-red-600">パスワードが一致しません。</div>
       <div class="flex gap-2">
         <button type="button" onclick="closeWikiDeleteModal()" class="flex-1 py-2 rounded-md border border-[#D8CFC2] text-xs font-bold text-[#6E6762]">キャンセル</button>
