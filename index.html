@@ -26,7 +26,7 @@
           catch(e) { return js({ error: "Firebaseへの保存に失敗: " + msg(e) }, 500); }
         });
       }
-      return getStore().then(s => s.get()).then(p => js({ role: "member", payload: p })).catch(e => js({ error: "Firebaseからの読み込みに失敗: " + msg(e) }, 503));
+      return getStore().then(s => s.get({ skipWiki: !!(opts && opts.skipWiki) })).then(p => js({ role: "member", payload: p })).catch(e => js({ error: "Firebaseからの読み込みに失敗: " + msg(e) }, 503));
     }
     if (u === "/api/verify") return ok(body.password).then(g => g ? js({ ok: true }) : js({ ok: false }, 401));
     if (u === "/api/upload-wiki-image") return ok(body.password).then(g => g ? js({ url: body.dataUrl }) : js({ error: "パスワードが違います" }, 403));
@@ -1081,7 +1081,7 @@ async function pushStateToServer(immediate, opts) {
       }
 
       // 保存直前にサーバーの最新状態を取得し、変更した箇所だけをマージする
-      const getRes = await fetch(CLAN_CONFIG.dataEndpoint, { cache: "no-store", headers: _buildAuthHeaders() });
+      const getRes = await fetch(CLAN_CONFIG.dataEndpoint, { cache: "no-store", headers: _buildAuthHeaders(), skipWiki: true });
       if (!getRes.ok) {
         throw new Error(`最新データの確認に失敗しました (${getRes.status})。上書き防止のため保存を中止しました。`);
       }
@@ -1125,7 +1125,9 @@ async function pushStateToServer(immediate, opts) {
       _applyMergedRemoteToLocal(payloadToSend, changedKeys);
     }
     hasLoadedFromServer = true;
+    const prevWikiSnap = lastSyncedSnapshot.wikiPages;
     captureSyncedSnapshot(payloadToSend);
+    if (!changedKeys.includes("wikiPages")) lastSyncedSnapshot.wikiPages = prevWikiSnap; // Wikiは読んでいないので前の控えを残す
     _saveLocalCache();
     _setSyncIndicator("saved");
     return true;
@@ -4706,10 +4708,11 @@ window.addEventListener("DOMContentLoaded", () => {
     }
     window.__clanStoreResolve && window.__clanStoreResolve({
       async access() { const s = await getDoc(accessRef); return s.exists() ? s.data() : {}; },
-      async get() {
+      async get(o) {
         const payload = {};
         await Promise.all(KEYS.map(async k => {
           if (k === "wikiPages") {
+            if (o && o.skipWiki) return; // 保存前の確認ではWikiを読まない（saveWikiが読むため）
             try { const w = await readWiki(); payload[k] = w.pages; payload._wikiVer = w.ver; }
             catch (e) { payload._wikiError = e.message || String(e); }
             return;
