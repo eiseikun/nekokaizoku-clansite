@@ -372,6 +372,12 @@
 .mi-modal-backdrop{background:rgba(35,31,30,.45);}
 .mi-former-chip button:hover{background:rgba(208,69,74,.12);}
 .mi-roster-check input{accent-color:#1E5A8C;}
+/* 役職タグ */
+.mi-role-tag{flex:none;display:inline-block;font-size:10px;font-weight:700;line-height:1.6;padding:0 7px;margin-left:6px;border-radius:5px;white-space:nowrap;vertical-align:middle;max-width:12em;overflow:hidden;text-overflow:ellipsis;color:#fff;background:#4E7A56;}
+.mi-role-leader{background:#F4D874;color:#3D2F00;}
+.mi-role-sub{background:#DCE3EA;color:#1F2933;}
+.mi-role-elder{background:#1E5A8C;color:#fff;}
+#mi-roster-admin select.mi-role-select{width:auto;max-width:11em;padding:5px 8px;font-size:11.5px;border-radius:7px;}
 #mi-roster-admin{margin-bottom:16px;}
 #mi-roster-admin .mi-tab.active{background:#1E5A8C;color:#fff;box-shadow:none;}
 #mi-roster-admin .mi-select{width:100%;}
@@ -780,7 +786,19 @@ async function sha256Hex(s) {
 }
 const ADMIN_BTN_LABEL = "⚙管理者";
 /* 魔物襲来「メンバー管理」の名簿（Firestore）をサイト全体のメンバー名の元データとして使う */
-let miRosterInfo = { members: [], visibleMembers: null, hiddenMembers: [], homeClan: "" };
+let miRosterInfo = { members: [], visibleMembers: null, hiddenMembers: [], homeClan: "", roles: {} };
+/* 役職タグ：{ type: "leader"|"sub"|"elder"|"custom", label } */
+window.__ROLE_PRESETS = { leader:"リーダー", sub:"副リーダー", elder:"固定長老" };
+const ROLE_RANK = { leader:0, sub:1, elder:2, custom:3 };
+window.__roleRank = r => (r && Object.prototype.hasOwnProperty.call(ROLE_RANK, r.type)) ? ROLE_RANK[r.type] : 4;
+window.__roleOf = (roles, n) => (roles && Object.prototype.hasOwnProperty.call(roles, n)) ? roles[n] : null;
+// 役職持ちを先頭に。同じ役職どうし・役職なしどうしは元の並び順のまま
+window.__sortByRole = (names, roles) => names.slice().sort((a, b) => window.__roleRank(window.__roleOf(roles, a)) - window.__roleRank(window.__roleOf(roles, b)));
+window.__roleTag = r => {
+  if (window.__roleRank(r) === 4) return "";
+  const label = window.__ROLE_PRESETS[r.type] || r.label || "";
+  return label ? `<span class="mi-role-tag mi-role-${r.type}">${esc(label)}</span>` : "";
+};
 let isPersonalAuthenticated = sessionStorage.getItem("nekopirate_personal_auth") === "true" && isAdminAuthenticated;
 if (!isPersonalAuthenticated) sessionStorage.removeItem("nekopirate_personal_auth");
 window.__siteIsPersonal = () => isPersonalAuthenticated;
@@ -879,10 +897,10 @@ function renderRosterView() {
   if (!nameEl) return;
   nameEl.textContent = miRosterInfo.homeClan || "未設定";
   // メンバー管理で「表示」にチェックが入っている人だけを、管理画面と同じ並び順で表示する
-  const members = Array.isArray(miRosterInfo.visibleMembers) ? miRosterInfo.visibleMembers : (miRosterInfo.members || []);
+  const members = window.__sortByRole(Array.isArray(miRosterInfo.visibleMembers) ? miRosterInfo.visibleMembers : (miRosterInfo.members || []), miRosterInfo.roles);
   document.getElementById("rosterMemberCount").textContent = members.length + "名";
   document.getElementById("rosterMemberList").innerHTML = members.length
-    ? members.map((n, i) => `<li class="px-3.5 py-2.5 flex items-center gap-2.5 text-sm bg-white"><span class="w-5 text-center text-[11px] font-bold text-[#6E6762] num">${i + 1}</span><span class="font-bold truncate">${esc(n)}</span></li>`).join("")
+    ? members.map((n, i) => `<li class="px-3.5 py-2.5 flex items-center gap-2.5 text-sm bg-white"><span class="w-5 text-center text-[11px] font-bold text-[#6E6762] num">${i + 1}</span><span class="flex items-center min-w-0"><span class="font-bold truncate">${esc(n)}</span>${window.__roleTag(window.__roleOf(miRosterInfo.roles, n))}</span></li>`).join("")
     : `<li class="p-5 text-center text-xs text-[#6E6762] bg-white">表示するメンバーがいません。</li>`;
 }
 function openMiPersonal() {
@@ -1306,7 +1324,8 @@ window.__siteApplyMiRoster = function (info) {
     members: Array.isArray(info && info.members) ? info.members.slice() : [],
     visibleMembers: Array.isArray(info && info.visibleMembers) ? info.visibleMembers.slice() : null,
     hiddenMembers: Array.isArray(info && info.hiddenMembers) ? info.hiddenMembers.slice() : [],
-    homeClan: (info && info.homeClan) || ""
+    homeClan: (info && info.homeClan) || "",
+    roles: (info && info.roles) || {}
   };
   renderRosterView();
   window.__miFormers = (info && info.formers) || {};
@@ -5907,6 +5926,7 @@ window.addEventListener("DOMContentLoaded", () => {
     setAliasOnlyNames(scope, from, []); setAliasOnlyNames(scope, to, alias);
     if(scope==='cross' && settings.homeClan===from) settings.homeClan = to;
     if(scope==='internal' && settings.ownerMemberName===from) settings.ownerMemberName = to;
+    if(scope==='internal' && getRole(from)){ if(!getRole(to)) setRole(to, getRole(from)); setRole(from, null); }
     await saveSettings();
   }
   async function expMergeMember(from, to){
@@ -6034,7 +6054,7 @@ window.addEventListener("DOMContentLoaded", () => {
     }
     if(window.__startWikiLoad) window.__startWikiLoad();
     if(state.adminLoggedIn && !expAutoSyncDone){ expAutoSyncDone = true; autoAddMissingFromExp(); }
-    const rosterSig = JSON.stringify([settings.members||[], settings.homeClan||'', (settings.visibility && settings.visibility.internal) || null, (settings.nameHistory && settings.nameHistory.internal) || null]);
+    const rosterSig = JSON.stringify([settings.members||[], settings.homeClan||'', (settings.visibility && settings.visibility.internal) || null, (settings.nameHistory && settings.nameHistory.internal) || null, settings.memberRoles || null]);
     if(rosterSig !== lastRosterSig){
       lastRosterSig = rosterSig;
       if(window.__siteApplyMiRoster){
@@ -6044,7 +6064,8 @@ window.addEventListener("DOMContentLoaded", () => {
           visibleMembers: allMembers.filter(n=>isNameVisible('internal', n)),
           hiddenMembers: allMembers.filter(n=>!isNameVisible('internal', n)),
           homeClan: settings.homeClan||'',
-          formers: (settings.nameHistory && settings.nameHistory.internal) || {}
+          roles: settings.memberRoles||{},
+            formers: (settings.nameHistory && settings.nameHistory.internal) || {}
         });
         if(window.__tipRender && !document.getElementById('tab-tip').classList.contains('hidden')) window.__tipRender();
       }
@@ -6698,7 +6719,46 @@ window.addEventListener("DOMContentLoaded", () => {
       <b>【反映されない】</b> 魔物襲来の「ランキング」「未参加一覧」、登録候補、データ管理、CSV／遠征・名簿の閲覧モード<br>
       ※ チェックを外してもデータは消えません。データごと消したい場合は「削除」を使ってください。`);
   }
-  function renderRosterRow(scope, m, gi, glen){
+  function getRole(name){ return window.__roleOf(settings.memberRoles, name); }
+  function setRole(name, role){
+    const roles = Object.assign({}, settings.memberRoles);
+    if(role) roles[name] = role; else delete roles[name];
+    settings.memberRoles = roles;
+  }
+  function renderRoleSelect(m){
+    const cur = getRole(m);
+    const type = cur ? cur.type : '';
+    const custom = [...new Set(Object.values(settings.memberRoles||{}).filter(r=>r.type==='custom').map(r=>r.label))];
+    const opt = (v,l,sel)=>`<option value="${esc(v)}" ${sel?'selected':''}>${esc(l)}</option>`;
+    return `<select class="mi-select mi-role-select" data-role-name="${esc(m)}" aria-label="${esc(m)}の役職">
+      ${opt('','役職なし',!type)}
+      ${Object.entries(window.__ROLE_PRESETS).map(([k,l])=>opt(k,l,type===k)).join('')}
+      ${custom.map(l=>opt('custom:'+l, l, type==='custom' && cur.label===l)).join('')}
+      ${opt('new','自由入力…',false)}
+    </select>`;
+  }
+  async function onRoleChange(ev){
+    const t = ev.target;
+    if(!t || !t.dataset || t.dataset.roleName===undefined || !state.adminLoggedIn) return;
+    const name = t.dataset.roleName, v = t.value;
+    let role = null;
+    if(v==='new'){
+      const label = (prompt(`「${name}」に付けるタグ名を入力してください（12文字まで）`) || '').trim().slice(0,12);
+      if(!label){ render(); return; }
+      const preset = Object.entries(window.__ROLE_PRESETS).find(([,l])=>l===label);
+      role = preset ? {type:preset[0]} : {type:'custom', label};
+    } else if(v.startsWith('custom:')) role = {type:'custom', label:v.slice(7)};
+    else if(v) role = {type:v};
+    setRole(name, role);
+    await saveSettings();
+    render();
+    showToast(role ? `「${name}」のタグを設定しました` : `「${name}」のタグを外しました`);
+  }
+  function renderRosterRow(scope, m, gi, list){
+    const roles = scope==='internal' ? settings.memberRoles : null;
+    const rankAt = i => window.__roleRank(window.__roleOf(roles, list[i]));
+    const canUp = gi>0 && rankAt(gi-1)===rankAt(gi);
+    const canDown = gi<list.length-1 && rankAt(gi+1)===rankAt(gi);
     const isHome = scope==='cross' && settings.homeClan===m;
     const visible = isNameVisible(scope, m);
     return `
@@ -6706,10 +6766,11 @@ window.addEventListener("DOMContentLoaded", () => {
       <label class="mi-roster-check">
         <input type="checkbox" data-action="toggleVisible" data-val="${esc(m)}" ${visible?'checked':''}>
       </label>
-      <span class="mi-roster-name">${esc(m)}${isHome?'<span class="mi-home-tag">自クラン</span>':''}${scope==='internal' && settings.ownerMemberName===m?'<span class="mi-home-tag">あなた</span>':''}</span>
+      <span class="mi-roster-name">${esc(m)}${isHome?'<span class="mi-home-tag">自クラン</span>':''}${scope==='internal'?window.__roleTag(getRole(m)):''}${scope==='internal' && settings.ownerMemberName===m?'<span class="mi-home-tag">あなた</span>':''}</span>
       <div class="mi-roster-actions">
-        <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="moveNameUp" data-val="${esc(m)}" ${gi===0?'disabled':''}>↑</button>
-        <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="moveNameDown" data-val="${esc(m)}" ${gi===glen-1?'disabled':''}>↓</button>
+        ${scope==='internal' ? renderRoleSelect(m) : ''}
+        <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="moveNameUp" data-val="${esc(m)}" ${canUp?'':'disabled'}>↑</button>
+        <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="moveNameDown" data-val="${esc(m)}" ${canDown?'':'disabled'}>↓</button>
         <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="renameName" data-val="${esc(m)}">改名</button>
         ${scope==='cross' ? `<button class="mi-btn ${isHome?'mi-btn-cyan':'mi-btn-ghost'} mi-btn-sm" data-action="setHomeClan" data-val="${esc(m)}">${isHome?'★自クラン':'☆自クランに設定'}</button>` : ''}
         <button class="mi-btn mi-btn-danger mi-btn-sm" data-action="removeName" data-val="${esc(m)}">削除</button>
@@ -6736,8 +6797,9 @@ window.addEventListener("DOMContentLoaded", () => {
   function renderRosterPanel(scope){
     const lbl = scopeLabel(scope);
     const roster = scopeRoster(scope);
-    const shown = roster.filter(n=>isNameVisible(scope, n));
-    const hidden = roster.filter(n=>!isNameVisible(scope, n));
+    const roles = scope==='internal' ? settings.memberRoles : null;
+    const shown = window.__sortByRole(roster.filter(n=>isNameVisible(scope, n)), roles);
+    const hidden = window.__sortByRole(roster.filter(n=>!isNameVisible(scope, n)), roles);
     const hKey = 'hiddenRoster_'+scope;
     const hOpen = isPanelOpen(hKey);
     return flatPanel(`👥 ${lbl.panel}（${scope==='internal'?'クラン内':'クロスサーバー'}）`, `
@@ -6763,12 +6825,12 @@ window.addEventListener("DOMContentLoaded", () => {
           <button class="mi-btn mi-btn-ghost mi-btn-sm" data-action="sortRoster" data-val="score">最新スコア順</button>
         </div>
         ` : ''}
-        ${shown.length ? shown.map((m,i)=>renderRosterRow(scope, m, i, shown.length)).join('') : `<div class="mi-empty" style="padding:14px 0;">${roster.length ? '表示中の'+lbl.title+'がいません' : lbl.title+'が登録されていません'}</div>`}
+        ${shown.length ? shown.map((m,i)=>renderRosterRow(scope, m, i, shown)).join('') : `<div class="mi-empty" style="padding:14px 0;">${roster.length ? '表示中の'+lbl.title+'がいません' : lbl.title+'が登録されていません'}</div>`}
         ${hidden.length ? `
         <div class="mi-panel-title mi-collapse-toggle" data-action="toggleCollapse" data-val="${hKey}" style="margin:16px 0 4px;font-size:13px;cursor:pointer;">
           <span>👁‍🗨 非表示${lbl.title}（${hidden.length}）</span><span class="mi-chevron">${hOpen?'▾':'▸'}</span>
         </div>
-        ${hOpen ? hidden.map((m,i)=>renderRosterRow(scope, m, i, hidden.length)).join('') : ''}
+        ${hOpen ? hidden.map((m,i)=>renderRosterRow(scope, m, i, hidden)).join('') : ''}
         ` : ''}
       `);
   }
@@ -7574,6 +7636,7 @@ window.addEventListener("DOMContentLoaded", () => {
         if(settings.visibility && Array.isArray(settings.visibility[scope])) settings.visibility[scope] = settings.visibility[scope].filter(n=>n!==val);
         if(scope==='cross' && settings.homeClan===val) settings.homeClan = '';
         if(isOwner) settings.ownerMemberName = '';
+        if(scope==='internal') setRole(val, null);
         await saveSettings();
         setEntries(scope, getEntries(scope).filter(e=>e.name!==val));
         await persistEntries(scope);
@@ -7641,6 +7704,7 @@ window.addEventListener("DOMContentLoaded", () => {
         setAliasOnlyNames(scope, newName, prevAlias);
       }
       if(scope==='internal' && settings.ownerMemberName===oldName) settings.ownerMemberName = newName;
+      if(scope==='internal' && getRole(oldName)){ setRole(newName, getRole(oldName)); setRole(oldName, null); }
       await saveSettings();
 
       if(scope==='internal'){
@@ -7715,10 +7779,12 @@ window.addEventListener("DOMContentLoaded", () => {
       const key = scopeRosterKey(scope);
       const arr = (settings[key]||[]).slice();
       const vis = isNameVisible(scope, val);
-      const group = arr.filter(n=>isNameVisible(scope, n)===vis);
+      const roles = scope==='internal' ? settings.memberRoles : null;
+      const group = window.__sortByRole(arr.filter(n=>isNameVisible(scope, n)===vis), roles);
       const gi = group.indexOf(val);
       const gj = action==='moveNameUp' ? gi-1 : gi+1;
       if(gi<0 || gj<0 || gj>=group.length){ return; }
+      if(window.__roleRank(window.__roleOf(roles, val))!==window.__roleRank(window.__roleOf(roles, group[gj]))){ return; }
       const a = arr.indexOf(val), b = arr.indexOf(group[gj]);
       [arr[a], arr[b]] = [arr[b], arr[a]];
       settings[key] = arr;
@@ -8067,6 +8133,7 @@ window.addEventListener("DOMContentLoaded", () => {
   }
   app.addEventListener('click', miOnClick);
   if(rosterHost) rosterHost.addEventListener('click', miOnClick);
+  if(rosterHost) rosterHost.addEventListener('change', onRoleChange);
 
   // ---------- init ----------
   function init(){
