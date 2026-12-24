@@ -482,8 +482,8 @@ body.admin-mode .border-emerald-200{border-color:#2F6A4C!important}
 body.admin-mode .border-emerald-300{border-color:#3F7A55!important}
 
 </style>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js" defer></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/PapaParse/5.4.1/papaparse.min.js" async></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" async></script>
 <meta name="description" content="ねこ海賊団クランの魔物襲来ランキング・遠征ログ・攻略Wiki・スキルTier表">
 <meta property="og:title" content="ねこ海賊団｜クランサイト">
 <meta property="og:description" content="魔物襲来ランキング・遠征ログ・攻略Wiki・スキルTier表">
@@ -4802,6 +4802,7 @@ window.addEventListener("DOMContentLoaded", () => {
   let toastTimer = null;
 
   let loadedMembers = false, loadedClans = false, loadedSettings = false, loadedPersonal = false;
+let historyLoaded = false; // 全期間の記録がそろったら true
 
   function freshScoped(){ return {rankDate:null, trendNames:[], manageFilter:[], manageDateRangeStart:null, manageDateRangeEnd:null, manageSortKey:'date', manageSortDir:'desc', bulkDate: yesterdayStr(), registerMode:'ocr', pasteDate:null, tableSub:'avgRank', tableGroup:'avg', tableWeekday:'月', tableRangeStart:null, tableRangeEnd:null, calOpenField:null, calViewMonth:null, graphMode:'weekday', graphMetric:'rank', graphBoss:'月', graphRangeStart:null, graphRangeEnd:null, manualExtraRows:{}, manualDraft:{}}; }
 
@@ -4901,37 +4902,57 @@ window.addEventListener("DOMContentLoaded", () => {
   }
 
   function startListeners(){
-    onSnapshot(memberMonthsCol, snap=>{
-      let merged = [], latestUpdatedAt = null;
-      const monthKeys = new Set();
-      snap.forEach(d=>{
-        monthKeys.add(d.id);
-        const data = d.data();
-        merged = merged.concat(normalizeEntries(data.list, ['member','clan']));
-        if(data.updatedAt && (!latestUpdatedAt || data.updatedAt>latestUpdatedAt)) latestUpdatedAt = data.updatedAt;
-      });
-      memberEntries = merged;
-      memberKnownMonths = monthKeys;
-      memberUpdatedAt = latestUpdatedAt;
-      loadedMembers = true;
-      render();
-    }, err=>{ console.error(err); showToast('データ取得に失敗しました'); });
+    // 先に今月と先月だけを読み込んで表示し、その後で全期間を読み込む
+    const now = new Date();
+    const prev = new Date(now.getFullYear(), now.getMonth()-1, 1);
+    const fromKey = prev.getFullYear() + '-' + String(prev.getMonth()+1).padStart(2,'0');
+    const recentOf = col => query(col, orderBy(documentId()), startAt(fromKey), endAt('9999-99'));
+    const full = { member:false, clan:false };
+    const recentDone = new Set(), stopRecent = {};
+    let fullStarted = false;
 
-    onSnapshot(clanMonthsCol, snap=>{
+    function applyEntries(kind, snap){
       let merged = [], latestUpdatedAt = null;
       const monthKeys = new Set();
       snap.forEach(d=>{
         monthKeys.add(d.id);
         const data = d.data();
-        merged = merged.concat(normalizeEntries(data.list, ['clan']));
+        merged = merged.concat(normalizeEntries(data.list, kind==='member' ? ['member','clan'] : ['clan']));
         if(data.updatedAt && (!latestUpdatedAt || data.updatedAt>latestUpdatedAt)) latestUpdatedAt = data.updatedAt;
       });
-      clanEntries = merged;
-      clanKnownMonths = monthKeys;
-      clanUpdatedAt = latestUpdatedAt;
-      loadedClans = true;
-      render();
-    }, err=>{ console.error(err); showToast('データ取得に失敗しました'); });
+      if(kind==='member'){ memberEntries = merged; memberKnownMonths = monthKeys; memberUpdatedAt = latestUpdatedAt; loadedMembers = true; }
+      else { clanEntries = merged; clanKnownMonths = monthKeys; clanUpdatedAt = latestUpdatedAt; loadedClans = true; }
+    }
+    const fail = err=>{ console.error(err); showToast('データ取得に失敗しました'); };
+
+    function startFull(){
+      if(fullStarted) return;
+      fullStarted = true;
+      [['member', memberMonthsCol], ['clan', clanMonthsCol]].forEach(([kind, col])=>{
+        onSnapshot(col, { includeMetadataChanges:true }, snap=>{
+          // 最初の全期間はサーバーから届いたものだけを使う（手元の一部だけの結果は使わない）
+          if(!full[kind] && snap.metadata.fromCache) return;
+          if(full[kind] && !snap.docChanges().length) return;
+          full[kind] = true;
+          stopRecent[kind]();
+          applyEntries(kind, snap);
+          historyLoaded = full.member && full.clan;
+          render();
+        }, fail);
+      });
+    }
+    function recentFinished(kind){
+      recentDone.add(kind);
+      if(recentDone.size===2) setTimeout(startFull, 0);
+    }
+    [['member', memberMonthsCol], ['clan', clanMonthsCol]].forEach(([kind, col])=>{
+      stopRecent[kind] = onSnapshot(recentOf(col), snap=>{
+        if(full[kind]) return;
+        // 今月・先月の記録がないときは、全期間が届くまで待つ
+        if(!snap.empty){ applyEntries(kind, snap); render(); }
+        recentFinished(kind);
+      }, err=>{ console.error(err); recentFinished(kind); });
+    });
 
     onSnapshot(settingsRef, snap=>{
       settings = snap.exists() ? Object.assign({}, DEFAULT_SETTINGS, snap.data()) : {...DEFAULT_SETTINGS};
@@ -4954,6 +4975,7 @@ window.addEventListener("DOMContentLoaded", () => {
   // month that no longer has entries (e.g. after a bulk delete) has its
   // shard document removed so stale empty docs don't pile up.
   async function saveMonthlyEntries(monthsCol, knownMonths, list){
+    if(!historyLoaded){ showToast('古い記録を読み込み中のため保存できません'); return; }
     try{
       const grouped = groupEntriesByMonth(list);
       const newKeys = new Set(grouped.keys());
@@ -6058,7 +6080,7 @@ window.addEventListener("DOMContentLoaded", () => {
       return;
     }
     if(window.__startWikiLoad) window.__startWikiLoad();
-    if(state.adminLoggedIn && !expAutoSyncDone){ expAutoSyncDone = true; autoAddMissingFromExp(); }
+    if(historyLoaded && state.adminLoggedIn && !expAutoSyncDone){ expAutoSyncDone = true; autoAddMissingFromExp(); }
     const rosterSig = JSON.stringify([settings.members||[], settings.homeClan||'', (settings.visibility && settings.visibility.internal) || null, (settings.nameHistory && settings.nameHistory.internal) || null, settings.memberRoles || null, settings.roleFirst !== false]);
     if(rosterSig !== lastRosterSig){
       lastRosterSig = rosterSig;
@@ -6088,10 +6110,13 @@ window.addEventListener("DOMContentLoaded", () => {
       ${renderTabs()}
       ${(state.tab==='admin' || state.tab==='personal') ? '' : renderScopeSwitch()}
       ${state.tab==='ranking' ? renderRanking() : ''}
+      ${!historyLoaded ? `<div class="mi-note" style="text-align:center;margin:0 0 10px;">⏳ 古い記録を読み込み中...</div>` : ''}
+      ${(historyLoaded || state.tab==='ranking') ? `
       ${state.tab==='graph' ? renderGraph() : ''}
       ${state.tab==='table' ? renderTableControls() + renderCaptureButton() + `<div id="mi-capture-area">${renderTableContent()}</div>` : ''}
       ${state.tab==='admin' ? renderAdmin() : ''}
       ${state.tab==='personal' ? renderPersonal() : ''}
+      ` : ''}
       ${toastMsg ? `<div class="mi-toast">✓ ${esc(toastMsg)}</div>` : ''}
       ${state.modal ? renderModal() : ''}
     `;
@@ -6751,6 +6776,7 @@ window.addEventListener("DOMContentLoaded", () => {
     </select>`;
   }
   async function onRoleChange(ev){
+    if(!historyLoaded){ showToast('古い記録を読み込み中です。少しお待ちください'); render(); return; }
     const t = ev.target;
     if(!t || !t.dataset || t.dataset.roleName===undefined || !state.adminLoggedIn) return;
     const name = t.dataset.roleName, v = t.value;
@@ -6852,7 +6878,7 @@ window.addEventListener("DOMContentLoaded", () => {
   function renderRosterHost(){
     if(!rosterHost) return;
     if(!state.adminLoggedIn){ rosterHost.innerHTML = ''; return; }
-    if(!(loadedMembers && loadedClans && loadedSettings && loadedPersonal)){
+    if(!(historyLoaded && loadedSettings && loadedPersonal)){
       rosterHost.innerHTML = `<div class="mi-empty" style="padding:30px 0;">⏳ Firestoreに接続中...</div>`;
       return;
     }
@@ -8152,7 +8178,11 @@ window.addEventListener("DOMContentLoaded", () => {
       return;
     }
   }
+  // 全期間がそろう前でも使える操作（見るだけのもの）
+  const EARLY_ACTIONS = new Set(['setScope','tab','rankDate','rosterSub','toggleCollapse','closeModal','openPersonalLogin','personalLogin','personalLogout','noop']);
   async function miOnClick(ev){
+    const act = ev.target.closest && ev.target.closest('[data-action]');
+    if(!historyLoaded && act && !EARLY_ACTIONS.has(act.dataset.action)){ showToast('古い記録を読み込み中です。少しお待ちください'); return; }
     const ctx = ev.target.closest && ev.target.closest('[data-scope-ctx]');
     const prev = state.scope;
     if(ctx) state.scope = ctx.dataset.scopeCtx;
