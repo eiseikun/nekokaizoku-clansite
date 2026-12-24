@@ -578,7 +578,7 @@ body.admin-mode .border-emerald-300{border-color:#3F7A55!important}
                 <span class="text-xs font-bold">Wiki 編集モード</span>
                 <button type="button" onclick="openWikiGuideModal()" class="px-2 py-0.5 rounded border border-[#F2D3D6] bg-[#EAF3FB] text-[#1E5A8C] text-[10px] font-bold">？ 書き方ガイド</button>
               </div>
-              <button type="button" onclick="deleteCurrentWikiPage()" class="text-xs text-red-600 hover:underline">このページを削除</button>
+              <button type="button" id="deleteWikiPageBtn" onclick="deleteCurrentWikiPage()" class="text-xs text-red-600 hover:underline">このページを削除</button>
             </div>
             <div><label class="block text-[11px] font-bold text-[#6E6762] mb-1">カテゴリ</label><select id="editWikiCategorySelect" class="w-full text-xs font-bold border border-[#D8CFC2] rounded-md px-2.5 py-2 bg-white" onchange="onWikiCategorySelectChange()"></select><input type="text" id="editWikiCategoryInput" placeholder="新しいカテゴリ名を入力" class="hidden w-full text-xs font-bold border border-[#D8CFC2] rounded-md px-2.5 py-2 mt-1.5"></div>
             <div><label class="block text-[11px] font-bold text-[#6E6762] mb-1">タイトル</label><input type="text" id="editWikiTitleInput" class="w-full text-xs font-bold border border-[#D8CFC2] rounded-md px-2.5 py-2"></div>
@@ -803,11 +803,11 @@ let isPersonalAuthenticated = sessionStorage.getItem("nekopirate_personal_auth")
 if (!isPersonalAuthenticated) sessionStorage.removeItem("nekopirate_personal_auth");
 window.__siteIsPersonal = () => isPersonalAuthenticated;
 /* --- 権限設定：個人パスワード ＞ 管理者 ＞ 閲覧者 --- */
-const PERM_LABELS = { wiki:"攻略Wiki", tier:"スキルTier表（公式）", roster:"メンバー管理", expedition:"遠征", mamono:"魔物襲来の管理者画面", tip:"チップ寄贈" };
+const PERM_LABELS = { wiki:"攻略Wiki（追加・編集）", wikiDelete:"攻略Wiki（ページの削除）", tier:"スキルTier表（公式）", roster:"メンバー管理", expedition:"遠征", mamono:"魔物襲来の管理者画面", tip:"チップ寄贈" };
 let sitePerms = null; // 読み込むまで管理者は編集不可
 window.__can = k => isPersonalAuthenticated || !!(isAdminAuthenticated && sitePerms && sitePerms[k]);
 window.__applyAccess = async function (a) {
-  sitePerms = { wiki:true, tier:true, roster:true, expedition:true, mamono:false, tip:true, ...(a.perms || {}) };
+  sitePerms = { wiki:true, wikiDelete:true, tier:true, roster:true, expedition:true, mamono:false, tip:true, ...(a.perms || {}) };
   if (isAdminAuthenticated && !isPersonalAuthenticated) { // パスワード変更後は古いログインを解除
     const h = await sha256Hex(adminPassToken || sessionStorage.getItem("nekopirate_admin_token"));
     if (h !== PERSONAL_HASH && h !== (a.adminHash || window.__DEFAULT_ADMIN_HASH)) return logoutAdmin();
@@ -1310,6 +1310,7 @@ function updateAdminUI() {
   });
   const gBtn = document.getElementById("wikiTopGuideBtn");
   gBtn.classList.toggle("hidden", !window.__can("wiki")); gBtn.classList.toggle("inline-flex", window.__can("wiki"));
+  document.getElementById("deleteWikiPageBtn").classList.toggle("hidden", !(window.__can("wiki") && window.__can("wikiDelete")));
   if (!window.__can("wiki")) cancelWikiEdit();
   document.body.classList.toggle("admin-mode", isAdminAuthenticated);
   syncAdminBanner();
@@ -1418,6 +1419,7 @@ function importBackupJson(e) {
     try {
       const p = JSON.parse(String(rd.result||"{}"));
       if (!confirm("バックアップファイルで全データを上書き復元しますか？")) return;
+      if (Array.isArray(p.wikiPages) && !window.__can("wikiDelete") && wikiPages.some(x => !p.wikiPages.some(y => y && y.id === x.id))) { alert("このバックアップを復元すると今あるWikiページが消えるため、削除の権限がないと復元できません。"); return; }
       if (Array.isArray(p.wikiPages)) { wikiPages = p.wikiPages; currentWikiPageId = null; }
       if (Array.isArray(p.wikiCategoryOrder)) wikiCategoryOrder = p.wikiCategoryOrder;
       if (p.skillTiers && typeof p.skillTiers === "object") { skillTiers = p.skillTiers; skillTierActiveBoardId = ""; }
@@ -4540,6 +4542,7 @@ function moveWikiPage(id, d) {
   renderWiki();
 }
 function deleteCurrentWikiPage() {
+  if (!(window.__can("wiki") && window.__can("wikiDelete"))) return;
   if (wikiPages.length <= 1) { alert("最後の1ページは削除できません。"); return; }
   const p = wikiPages.find(x=>x.id===currentWikiPageId); if (!p) return;
   pendingDeleteWikiId = p.id;
@@ -4553,6 +4556,7 @@ async function executeWikiDeleteWithPassword() {
   const pw = document.getElementById("wikiDeletePasswordInput").value;
   const r = await fetch(CLAN_CONFIG.authEndpoint, { method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({ password:pw }) }).catch(()=>({ok:false}));
   if (!r.ok) { document.getElementById("wikiDeleteAuthError").classList.remove("hidden"); return; }
+  if (!(window.__can("wiki") && window.__can("wikiDelete"))) { closeWikiDeleteModal(); alert("ページを削除する権限がありません。"); return; }
   wikiPages = wikiPages.filter(p=>p.id!==pendingDeleteWikiId);
   currentWikiPageId = getTopWikiPageId();
   saveState(); closeWikiDeleteModal(); cancelWikiEdit(); renderWiki();
